@@ -22,11 +22,13 @@ async def _get(url: str, params: dict[str, Any] | None = None) -> dict[str, Any]
 
 
 async def get_relief_request(request_id: str) -> dict[str, Any] | None:
+    """Fetch a relief request by ID from Relief Core."""
     data = await _get(f"{settings.relief_service_url}/internal/relief/requests/{request_id}")
     return (data or {}).get("request")
 
 
 async def get_regional_inventory(region: str, category: str) -> dict[str, Any]:
+    """Return regional inventory totals and items for a relief category."""
     data = await _get(
         f"{settings.relief_service_url}/internal/relief/inventory/summary/regional",
         {"region": region, "category": category},
@@ -40,6 +42,7 @@ async def find_eligible_ngos(
     region: str,
     category: str,
 ) -> list[dict[str, Any]]:
+    """Find verified NGOs eligible for a location, region, and assistance category."""
     if latitude is None or longitude is None:
         return []
     data = await _get(
@@ -57,6 +60,7 @@ async def find_eligible_ngos(
 
 
 async def find_available_volunteers(region: str) -> list[dict[str, Any]]:
+    """List available volunteers in a region."""
     data = await _get(
         f"{settings.auth_service_url}/internal/auth/volunteers",
         {"region": region, "availability": "AVAILABLE"},

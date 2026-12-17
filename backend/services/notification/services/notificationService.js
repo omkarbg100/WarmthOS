@@ -61,5 +61,20 @@ export function createNotificationService({ config, ddb, sqs, sns, notificationR
   }
   function stop() { running = false; if (timer) clearTimeout(timer); }
 
-  return { handleMessage, pollOnce, start, stop, list: (userId)=>notificationRepo.listForRecipient(userId), markRead: (userId, id)=>notificationRepo.markRead(userId,id) };
+  async function setPreferences(userId, preferences) {
+    const safe = {
+      email: preferences.email !== false,
+      sms: preferences.sms === true,
+      inApp: preferences.inApp !== false,
+    };
+    return notificationRepo.setPreferences(userId, safe);
+  }
+
+  async function list(userId, extraRecipientIds = []) {
+    const ids = [...new Set([userId, ...extraRecipientIds].filter(Boolean))];
+    const pages = await Promise.all(ids.map((id) => notificationRepo.listForRecipient(id)));
+    return pages.flat().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
+
+  return { handleMessage, pollOnce, start, stop, list, markRead: (userId, id)=>notificationRepo.markRead(userId,id), setPreferences };
 }

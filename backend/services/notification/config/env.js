@@ -14,7 +14,7 @@ export function loadConfig(overrides = {}) {
     awsEndpoint: isLocal ? process.env.AWS_ENDPOINT_URL || '' : '',
     internalServiceSecret: process.env.INTERNAL_SERVICE_SECRET || '<local-internal-secret>',
     snsTopicArn: process.env.SNS_ALERTS_TOPIC_ARN || '',
-    tables: { notifications: process.env.DDB_NOTIFICATIONS_TABLE || 'warmthos-notifications', processedEvents: process.env.DDB_PROCESSED_EVENTS_TABLE || 'warmthos-processed-events' },
+    tables: { notifications: process.env.DDB_NOTIFICATIONS_TABLE || 'warmthos-notifications', processedEvents: process.env.DDB_PROCESSED_EVENTS_TABLE || 'warmthos-processed-events', users: process.env.DDB_USERS_TABLE || 'warmthos-users' },
     queues: { notifications: process.env.SQS_NOTIFICATIONS_QUEUE_URL || '' },
     pollIntervalMs: Number(process.env.NOTIFICATION_POLL_MS || 5000),
     ...overrides,

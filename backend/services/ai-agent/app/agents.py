@@ -75,6 +75,73 @@ def build_recommendation(
     )
 
 
+def _approved_strands_tools(tool: Any) -> list[Any]:
+    @tool(name="get_relief_request", description="Fetch a relief request by ID from Relief Core.")
+    async def get_relief_request(request_id: str) -> dict[str, Any] | None:
+        """Fetch a relief request by ID."""
+        return await tools.get_relief_request(request_id)
+
+    @tool(name="get_regional_inventory", description="Return regional inventory totals and items for a relief category.")
+    async def get_regional_inventory(region: str, category: str) -> dict[str, Any]:
+        """Return regional inventory for a region and category."""
+        return await tools.get_regional_inventory(region, category)
+
+    @tool(name="find_eligible_ngos", description="Find verified NGOs eligible for a location, region, and assistance category.")
+    async def find_eligible_ngos(latitude: float | None, longitude: float | None, region: str, category: str) -> list[dict[str, Any]]:
+        """Find eligible verified NGOs."""
+        return await tools.find_eligible_ngos(latitude, longitude, region, category)
+
+    @tool(name="find_available_volunteers", description="List available volunteers in a region.")
+    async def find_available_volunteers(region: str) -> list[dict[str, Any]]:
+        """List available volunteers."""
+        return await tools.find_available_volunteers(region)
+
+    return [get_relief_request, get_regional_inventory, find_eligible_ngos, find_available_volunteers]
+
+
+def _bedrock_model(max_tokens: int = 1200) -> Any:
+    from strands.models import BedrockModel
+
+    model_kwargs: dict[str, Any] = {
+        "region_name": settings.aws_region,
+        "model_id": settings.bedrock_model_id,
+        "max_tokens": max_tokens,
+    }
+    if settings.aws_endpoint:
+        model_kwargs["endpoint_url"] = settings.aws_endpoint
+    return BedrockModel(**model_kwargs)
+
+
+async def _analyze_with_strands(request_id: str, fallback: Recommendation) -> Recommendation:
+    try:
+        from strands import Agent, tool
+
+        model = _bedrock_model()
+        agent = Agent(
+            model=model,
+            tools=_approved_strands_tools(tool),
+            system_prompt=(
+                "You are WarmthOS, a winter-relief coordination agent. Use only approved read tools. "
+                "Do not perform consequential writes. Classify assistance type, evaluate urgency, recommend "
+                "a transparent priority score, rank eligible verified NGOs, suggest available volunteers, "
+                "and explain reasoning from tool outputs. Never invent facts. Return strict Recommendation JSON."
+            ),
+            callback_handler=None,
+        )
+        result = await agent.invoke_async(
+            f"Analyze relief request {request_id}. Request ID in output must be {request_id}.",
+            structured_output_model=Recommendation,
+        )
+        if result.structured_output:
+            rec = result.structured_output
+            rec.requestId = request_id
+            rec.model = settings.bedrock_model_id
+            return rec
+    except Exception:  # noqa: BLE001 - deterministic grounded fallback remains authoritative
+        pass
+    return await _refine_with_bedrock(fallback)
+
+
 async def _refine_with_bedrock(rec: Recommendation) -> Recommendation:
     try:
         import boto3
@@ -130,16 +197,50 @@ async def analyze(request_id: str) -> Recommendation:
 
     rec = build_recommendation(request, inventory, ngos, volunteers)
     if settings.ai_mode == "bedrock":
-        rec = await _refine_with_bedrock(rec)
+        rec = await _analyze_with_strands(request_id, rec)
     return rec
 
 
 async def assistant(question: str, context: dict | None = None) -> AssistantResponse:
     context = context or {}
+
+    if settings.ai_mode == "bedrock":
+        try:
+            from strands import Agent, tool
+
+            agent = Agent(
+                model=_bedrock_model(max_tokens=800),
+                tools=_approved_strands_tools(tool),
+                system_prompt=(
+                    "You are a WarmthOS operational assistant for NGOs and Admins. Answer only from approved read tools "
+                    "and provided context. Summarize inventory, eligible NGOs, volunteer availability, request status, "
+                    "and operational concerns. Never invent facts. Never perform consequential writes. Say when data is unavailable."
+                ),
+                callback_handler=None,
+            )
+            prompt = f"Question: {question}\nContext JSON: {json.dumps(context)[:4000]}"
+            result = await agent.invoke_async(prompt)
+            answer = str(result).strip()
+            if answer:
+                return AssistantResponse(answer=answer, model=settings.bedrock_model_id)
+        except Exception:  # noqa: BLE001 - deterministic grounded fallback
+            pass
+
+    region = str(context.get("region") or "")
+    category = str(context.get("category") or context.get("assistanceType") or "BLANKETS").upper()
+    inventory = await tools.get_regional_inventory(region, category) if region else {"totals": {}, "items": []}
+    volunteers = await tools.find_available_volunteers(region) if region else []
+    eligible_ngos = await tools.find_eligible_ngos(
+        context.get("latitude"), context.get("longitude"), region, category
+    ) if region and context.get("latitude") is not None and context.get("longitude") is not None else []
+    totals = (inventory or {}).get("totals", {}).get(category, {})
+    available = totals.get("available", 0)
+    reserved = totals.get("reserved", 0)
     answer = (
         "WarmthOS assistant (grounded): "
-        f"question='{question}'. "
-        f"Context summary: {json.dumps(context)[:800] if context else 'none provided'}. "
+        f"For {region or 'all regions'} / {category}, available={available}, reserved={reserved}; "
+        f"{len(eligible_ngos)} eligible verified NGO(s); {len(volunteers)} available volunteer(s). "
+        f"Question='{question}'. Context={json.dumps(context)[:800] if context else 'none provided'}. "
         "AI recommends and explains; backend validation and human approval control assignments."
     )
     return AssistantResponse(answer=answer, model="mock-deterministic")

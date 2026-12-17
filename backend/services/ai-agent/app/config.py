@@ -3,8 +3,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
-if ROOT_ENV.exists():
+ROOT_ENV = Path(__file__).resolve().parents[4] / ".env" if len(Path(__file__).resolve().parents) > 4 else None
+if ROOT_ENV and ROOT_ENV.exists():
     load_dotenv(ROOT_ENV)
 load_dotenv()
 
@@ -13,7 +13,7 @@ class Settings:
     def __init__(self) -> None:
         self.app_env = os.getenv("APP_ENV", "local").lower()
         self.is_local = self.app_env != "aws"
-        self.ai_mode = "mock" if self.is_local else "bedrock"
+        self.ai_mode = os.getenv("AI_MODE", "mock" if self.is_local else "bedrock").lower()
         self.port = int(os.getenv("PORT", os.getenv("AI_PORT", "3003")))
         self.aws_region = os.getenv("AWS_REGION", "us-east-1")
         self.aws_endpoint = os.getenv("AWS_ENDPOINT_URL", "") if self.is_local else ""
