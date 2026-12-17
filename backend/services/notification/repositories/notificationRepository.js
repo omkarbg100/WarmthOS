@@ -10,8 +10,15 @@ export function createNotificationRepository({ config, ddb }) {
       return record;
     },
     async listForRecipient(recipientId, limit=50) {
-      const { Items } = await ddb.send(new QueryCommand({ TableName: table, KeyConditionExpression: 'recipientId = :r', ExpressionAttributeValues: { ':r': recipientId }, ScanIndexForward:false, Limit: limit }));
-      return Items || [];
+      const items = [];
+      let ExclusiveStartKey;
+      do {
+        const { Items, LastEvaluatedKey } = await ddb.send(new QueryCommand({ TableName: table, KeyConditionExpression: 'recipientId = :r', ExpressionAttributeValues: { ':r': recipientId }, ExclusiveStartKey }));
+        items.push(...(Items || []));
+        ExclusiveStartKey = LastEvaluatedKey;
+      } while (ExclusiveStartKey);
+      items.sort((a,b)=>String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      return items.slice(0, limit);
     },
     async markRead(recipientId, notificationId) {
       const { Attributes } = await ddb.send(new UpdateCommand({ TableName: table, Key: { recipientId, notificationId }, UpdateExpression: 'SET #r = :t, readAt = :now', ExpressionAttributeNames: { '#r':'read' }, ExpressionAttributeValues: { ':t': true, ':now': new Date().toISOString() }, ReturnValues:'ALL_NEW' }));

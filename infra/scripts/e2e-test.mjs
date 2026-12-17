@@ -126,12 +126,18 @@ async function main() {
   if (finalBlanketStock.availableQuantity !== blanketStock.availableQuantity) throw new Error('Fulfill should not restore or consume available stock again');
   if ((finalBlanketStock.reservedQuantity || 0) !== Math.max(0, (blanketStock.reservedQuantity || 0) - 2)) throw new Error('Reserved stock was not fulfilled');
 
-  await sleep(3000);
-  const citizenNotifs = (await req('GET', '/notifications', null, citizenToken)).notifications || [];
-  const volunteerNotifs = (await req('GET', '/notifications', null, volunteerToken)).notifications || [];
-  const adminNotifs = (await req('GET', '/notifications', null, adminToken)).notifications || [];
-  const allEvents = [...citizenNotifs, ...volunteerNotifs, ...adminNotifs].map((n)=>n.event);
-  for (const event of ['REQUEST_SUBMITTED','AI_ANALYSIS_COMPLETED','REQUEST_APPROVED','ASSIGNMENT_CREATED','DELIVERY_COMPLETED']) {
+  const requiredEvents = ['REQUEST_SUBMITTED','AI_ANALYSIS_COMPLETED','REQUEST_APPROVED','ASSIGNMENT_CREATED','DELIVERY_COMPLETED'];
+  let allEvents = [];
+  let citizenNotifs = [], volunteerNotifs = [], adminNotifs = [];
+  for (let i = 0; i < 15; i++) {
+    await sleep(1000);
+    citizenNotifs = (await req('GET', '/notifications', null, citizenToken)).notifications || [];
+    volunteerNotifs = (await req('GET', '/notifications', null, volunteerToken)).notifications || [];
+    adminNotifs = (await req('GET', '/notifications', null, adminToken)).notifications || [];
+    allEvents = [...citizenNotifs, ...volunteerNotifs, ...adminNotifs].map((n)=>n.event);
+    if (requiredEvents.every((event) => allEvents.includes(event))) break;
+  }
+  for (const event of requiredEvents) {
     if (!allEvents.includes(event)) throw new Error(`Missing notification event ${event}; got ${allEvents.join(',')}`);
   }
 

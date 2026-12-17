@@ -25,7 +25,7 @@ export function createDocumentClient(config) {
 }
 
 export function createS3Client(config, opts) {
-  return new S3Client(awsClientConfig(config, opts));
+  return new S3Client({ ...awsClientConfig(config, opts), requestChecksumCalculation: 'WHEN_REQUIRED' });
 }
 
 export function createSqsClient(config) {

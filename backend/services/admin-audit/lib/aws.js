@@ -10,6 +10,6 @@ function cfg(config, { publicEndpoint = false } = {}) {
   return base;
 }
 export const createDocumentClient = (config) => DynamoDBDocumentClient.from(new DynamoDBClient(cfg(config)), { marshallOptions: { removeUndefinedValues: true } });
-export const createS3Client = (config, opts) => new S3Client(cfg(config, opts));
+export const createS3Client = (config, opts) => new S3Client({ ...cfg(config, opts), requestChecksumCalculation: 'WHEN_REQUIRED' });
 export const createSqsClient = (config) => new SQSClient(cfg(config));
 export const createSfnClient = (config) => new SFNClient(cfg(config));

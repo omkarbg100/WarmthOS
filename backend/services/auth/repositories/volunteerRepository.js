@@ -45,7 +45,8 @@ export function createVolunteerRepository({ config, ddb }) {
         new QueryCommand({
           TableName: table,
           IndexName: 'region-availability-index',
-          KeyConditionExpression: 'region = :r AND availability = :a',
+          KeyConditionExpression: '#region = :r AND #availability = :a',
+          ExpressionAttributeNames: { '#region': 'region', '#availability': 'availability' },
           ExpressionAttributeValues: { ':r': region, ':a': availability },
         }),
       );

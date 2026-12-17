@@ -1,7 +1,20 @@
-import { GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 export function createNgoRepository({ config, ddb }) {
   const table = config.tables.ngos;
+
+  async function scanAll() {
+    const items = [];
+    let ExclusiveStartKey;
+    do {
+      const { Items, LastEvaluatedKey } = await ddb.send(
+        new ScanCommand({ TableName: table, ExclusiveStartKey }),
+      );
+      items.push(...(Items || []));
+      ExclusiveStartKey = LastEvaluatedKey;
+    } while (ExclusiveStartKey);
+    return items;
+  }
 
   return {
     async getById(ngoId) {
@@ -41,32 +54,13 @@ export function createNgoRepository({ config, ddb }) {
     },
 
     async listByStatus(status) {
-      if (!status) {
-        const { Items } = await ddb.send(new ScanCommand({ TableName: table }));
-        return Items || [];
-      }
-      const { Items } = await ddb.send(
-        new QueryCommand({
-          TableName: table,
-          IndexName: 'region-status-index',
-          KeyConditionExpression: 'verificationStatus = :s',
-          ExpressionAttributeValues: { ':s': status },
-        }),
-      );
-      return Items || [];
+      const items = await scanAll();
+      if (!status) return items;
+      return items.filter((n) => n.verificationStatus === status);
     },
 
     async scanAll() {
-      const items = [];
-      let ExclusiveStartKey;
-      do {
-        const { Items, LastEvaluatedKey } = await ddb.send(
-          new ScanCommand({ TableName: table, ExclusiveStartKey }),
-        );
-        items.push(...(Items || []));
-        ExclusiveStartKey = LastEvaluatedKey;
-      } while (ExclusiveStartKey);
-      return items;
+      return scanAll();
     },
   };
 }
