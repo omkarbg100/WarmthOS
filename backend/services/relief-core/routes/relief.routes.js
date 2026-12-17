@@ -165,6 +165,57 @@ export function createReliefRoutes({ config, services }) {
   );
 
   // ── Internal (AI tools / workflow / admin callbacks) ───────────────────────
+  router.post(
+    '/internal/relief/validate-request',
+    internal,
+    asyncHandler(async (req, res) => {
+      const requestId = String(req.body?.requestId || '');
+      const request = await requestService.getRequest(requestId, null);
+      const valid = Boolean(request.requestId) && Number(request.quantity) > 0 && Boolean(request.assistanceType) && request.status === 'SUBMITTED';
+      res.json({ valid, requestId, request, checks: { requestExists: true, quantityPositive: Number(request.quantity) > 0, assistanceTypePresent: Boolean(request.assistanceType), requestStateValid: request.status === 'SUBMITTED' } });
+    }),
+  );
+
+  router.post(
+    '/internal/relief/check-inventory',
+    internal,
+    asyncHandler(async (req, res) => {
+      const requestId = String(req.body?.requestId || '');
+      const rawRecommendation = req.body?.recommendation;
+      let recommendation = rawRecommendation?.Body ?? rawRecommendation?.body ?? rawRecommendation?.ResponseBody ?? rawRecommendation ?? null;
+      if (typeof recommendation === 'string') { try { recommendation = JSON.parse(recommendation); } catch { recommendation = null; } }
+      const request = await requestService.getRequest(requestId, null);
+      if (recommendation) {
+        await recommendationService.apply({ ...recommendation, requestId });
+      }
+      const storedRecommendation = await recommendationService.listByRequest(requestId);
+      const summaryReq = await requestService.getRequest(requestId, null);
+      const checkedRequest = summaryReq;
+      const rankedNgoIds = [
+        ...storedRecommendation.map((r) => r.ngoId),
+        ...(summaryReq.aiRecommendation?.rankedNgoIds || []),
+        ...((recommendation?.rankedNgos || []).map((n) => n.ngoId)),
+      ].filter(Boolean);
+      const uniqueNgoIds = [...new Set(rankedNgoIds)];
+      const inventoryRepo = services.repositories?.inventory;
+      const checkedNgos = [];
+      for (const ngoId of uniqueNgoIds) {
+        const item = inventoryRepo ? await inventoryRepo.get(ngoId, checkedRequest.assistanceType) : null;
+        const availableQuantity = item?.availableQuantity || 0;
+        checkedNgos.push({ ngoId, availableQuantity, sufficient: availableQuantity >= checkedRequest.quantity });
+      }
+      const eligibleNgoIds = checkedNgos.filter((n) => n.sufficient).map((n) => n.ngoId);
+      res.json({
+        requestId,
+        inventoryChecked: true,
+        inventorySufficient: checkedNgos.length === 0 ? false : eligibleNgoIds.length > 0,
+        checkedNgos,
+        eligibleNgoIds,
+        recommendationApplied: Boolean(recommendation),
+      });
+    }),
+  );
+
   router.get(
     '/internal/relief/requests',
     internal,
@@ -238,6 +289,23 @@ export function createReliefRoutes({ config, services }) {
     asyncHandler(async (req, res) => {
       const input = parse(rejectSchema, req.body);
       res.json({ request: await approvalService.reject(input) });
+    }),
+  );
+
+  // ── Scheduled checks (EventBridge) ────────────────────────────────────────
+  router.post(
+    '/internal/relief/checks/low-inventory',
+    internal,
+    asyncHandler(async (_req, res) => {
+      res.json(await inventoryService.checkLowInventory());
+    }),
+  );
+
+  router.post(
+    '/internal/relief/checks/expired-assignments',
+    internal,
+    asyncHandler(async (_req, res) => {
+      res.json(await assignmentService.checkExpiredAssignments());
     }),
   );
 

@@ -1,6 +1,6 @@
 import { httpError } from '../lib/http.js';
 
-export function createRecommendationService({ repositories, events, logger }) {
+export function createRecommendationService({ repositories, events, logger, serviceClient }) {
   const { requests, recommendations } = repositories;
 
   async function apply(input) {
@@ -38,9 +38,16 @@ export function createRecommendationService({ repositories, events, logger }) {
     });
 
     for (const ngo of input.rankedNgos || []) {
+      let recipientId = ngo.ngoId;
+      if (serviceClient) {
+        try {
+          const ngoProfile = await serviceClient.getNgo(ngo.ngoId);
+          recipientId = ngoProfile?.ownerUserId || recipientId;
+        } catch { /* NGO profile unavailable; keep NGO scope recipient */ }
+      }
       await events.publishNotification({
         event: 'NGO_RECOMMENDATION',
-        recipientId: ngo.ngoId,
+        recipientId,
         recipientRole: 'NGO',
         requestId: input.requestId,
         message: 'A relief request needs your review',

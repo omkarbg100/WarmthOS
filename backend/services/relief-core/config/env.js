@@ -24,7 +24,10 @@ export function loadConfig(overrides = {}) {
     redisUrl: process.env.REDIS_URL || '',
     redisPrefix: process.env.REDIS_KEY_PREFIX || 'warmthos:',
     cacheTtlSec: Number(process.env.RELIEF_CACHE_TTL_SEC || 60),
+    lowInventoryThreshold: Number(process.env.LOW_INVENTORY_THRESHOLD || 5),
+    unclaimedAssignmentMinutes: Number(process.env.UNCLAIMED_ASSIGNMENT_MINUTES || 30),
     locationPlaceIndex: process.env.LOCATION_PLACE_INDEX || 'warmthos-place-index',
+    locationRouteCalculator: process.env.LOCATION_ROUTE_CALCULATOR || 'warmthos-route-calculator',
     services: {
       auth: process.env.AUTH_SERVICE_URL || 'http://localhost:3001',
       ai: process.env.AI_SERVICE_URL || 'http://localhost:3003',

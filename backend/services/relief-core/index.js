@@ -51,9 +51,9 @@ export function createApp(overrides = {}) {
       assignments: createAssignmentRepository({ config, ddb }),
     };
 
-    const inventoryService = createInventoryService({ config, repositories, cache, serviceClient, logger });
-    const assignmentService = createAssignmentService({ config, repositories, publicS3, events, logger });
-    const matching = createMatchingValidationService({ config, repositories, serviceClient, logger });
+    const inventoryService = createInventoryService({ config, repositories, cache, serviceClient, logger, events });
+    const assignmentService = createAssignmentService({ config, repositories, publicS3, events, logger, inventoryService });
+    const matching = createMatchingValidationService({ config, repositories, serviceClient, logger, locationClient });
 
     services = {
       repositories,
@@ -62,7 +62,7 @@ export function createApp(overrides = {}) {
       assignmentService,
       matching,
       requestService: createRequestService({ config, repositories, publicS3, events, locationClient, logger }),
-      recommendationService: createRecommendationService({ repositories, events, logger }),
+      recommendationService: createRecommendationService({ repositories, events, logger, serviceClient }),
       approvalService: createApprovalService({
         repositories,
         matching,

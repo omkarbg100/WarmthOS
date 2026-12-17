@@ -52,13 +52,19 @@ export function createRequestService({ config, repositories, publicS3, events, l
       latitude: loc?.latitude ?? null,
       longitude: loc?.longitude ?? null,
       status: 'SUBMITTED',
-      priorityScore: null,
       photos: [],
       aiRecommendation: null,
       createdAt: now(),
       updatedAt: now(),
     };
     await requests.put(request);
+    await events.publishNotification({
+      event: 'REQUEST_SUBMITTED',
+      recipientId: user.userId,
+      recipientRole: 'CITIZEN',
+      requestId,
+      message: 'Your relief request was submitted',
+    });
     await events.publishAiAnalysis({
       requestId,
       region: request.region,

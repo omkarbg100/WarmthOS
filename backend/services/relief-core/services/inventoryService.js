@@ -1,4 +1,4 @@
-export function createInventoryService({ config, repositories, cache, serviceClient, logger }) {
+export function createInventoryService({ config, repositories, cache, serviceClient, logger, events }) {
   const { inventory } = repositories;
   const summaryKey = (region, category) =>
     cache.key(`inventory:summary:${region || 'all'}:${category || 'all'}`);
@@ -88,5 +88,26 @@ export function createInventoryService({ config, repositories, cache, serviceCli
     return result;
   }
 
-  return { upsert, getNgoInventory, getItem, regionalSummary, reserve, release, fulfill };
+  async function checkLowInventory() {
+    const threshold = Number(config.lowInventoryThreshold ?? process.env.LOW_INVENTORY_THRESHOLD ?? 5);
+    const all = await inventory.scanAll();
+    const low = all.filter((i) => (i.availableQuantity || 0) <= threshold);
+    if (events) {
+      for (const item of low) {
+        await events.publishNotification({
+          event: 'LOW_INVENTORY',
+          recipientId: item.ngoId,
+          recipientRole: 'NGO',
+          message: `${item.category} stock in ${item.region || 'your region'} is low (${item.availableQuantity || 0} available)`,
+          category: item.category,
+          region: item.region || '',
+          availableQuantity: item.availableQuantity || 0,
+        }).catch((err) => logger.warn('Low inventory notification failed', { error: err.message }));
+      }
+    }
+    logger.info('Low inventory check complete', { checked: all.length, alerts: low.length, threshold });
+    return { checked: all.length, alerts: low.length, threshold, items: low };
+  }
+
+  return { upsert, getNgoInventory, getItem, regionalSummary, reserve, release, fulfill, checkLowInventory };
 }

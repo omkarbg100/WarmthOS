@@ -1,12 +1,41 @@
+import { CalculateRouteCommand } from '@aws-sdk/client-location';
 import { haversineKm } from '../lib/geo.js';
 
-export function createMatchingValidationService({ config, repositories, serviceClient, logger }) {
+const APPROVABLE_REQUEST_STATES = ['SUBMITTED', 'AI_ANALYZED', 'PENDING_APPROVAL'];
+
+export function createMatchingValidationService({ config, repositories, serviceClient, logger, locationClient }) {
   const { inventory } = repositories;
+
+  async function calculateDistanceKm(a, b) {
+    const fallback = haversineKm(a, b);
+    if (config.isLocal || !locationClient || !config.locationRouteCalculator || fallback === null) return fallback;
+    try {
+      const resp = await locationClient.send(
+        new CalculateRouteCommand({
+          CalculatorName: config.locationRouteCalculator,
+          DeparturePosition: [a.longitude, a.latitude],
+          DestinationPosition: [b.longitude, b.latitude],
+          TravelMode: 'Car',
+        }),
+      );
+      const routeKm = resp?.Legs?.[0]?.Distance ?? resp?.Summary?.Distance ?? null;
+      return typeof routeKm === 'number' ? Math.round(routeKm * 100) / 100 : fallback;
+    } catch (err) {
+      logger.warn('Location route calculation failed; using Haversine fallback', { error: err.message });
+      return fallback;
+    }
+  }
 
   async function validate(request, { ngoId, volunteerId }) {
     const checks = [];
     let ngo = null;
     let distanceKm = null;
+
+    checks.push({
+      name: 'request_eligible',
+      passed: APPROVABLE_REQUEST_STATES.includes(request.status) && Number(request.quantity) > 0,
+      detail: `status=${request.status} quantity=${request.quantity}`,
+    });
 
     try {
       ngo = await serviceClient.getNgo(ngoId);
@@ -22,7 +51,7 @@ export function createMatchingValidationService({ config, repositories, serviceC
         detail: ngo.verificationStatus,
       });
       if (ngo.latitude != null && request.latitude != null) {
-        distanceKm = haversineKm(
+        distanceKm = await calculateDistanceKm(
           { latitude: request.latitude, longitude: request.longitude },
           ngo,
         );
@@ -32,6 +61,8 @@ export function createMatchingValidationService({ config, repositories, serviceC
           passed: distanceKm !== null && distanceKm <= radius,
           detail: `${distanceKm}km <= ${radius}km`,
         });
+      } else {
+        checks.push({ name: 'within_coverage', passed: false, detail: 'Missing coordinates' });
       }
     }
 
@@ -44,7 +75,18 @@ export function createMatchingValidationService({ config, repositories, serviceC
     });
 
     if (volunteerId) {
-      checks.push({ name: 'volunteer_available', passed: true, detail: volunteerId });
+      let volunteerAvailable = false;
+      let volunteerDetail = volunteerId;
+      try {
+        const volunteers = await serviceClient.getVolunteers(request.region);
+        volunteerAvailable = volunteers.some(
+          (v) => v.volunteerId === volunteerId || v.volunteerId === `vol_${volunteerId}` || `vol_${v.userId}` === volunteerId,
+        );
+        volunteerDetail = `${volunteerId}: ${volunteers.length} available volunteer(s) in region`;
+      } catch (err) {
+        volunteerDetail = `${volunteerId}: volunteer check failed (${err.message})`;
+      }
+      checks.push({ name: 'volunteer_available', passed: volunteerAvailable, detail: volunteerDetail });
     } else {
       checks.push({ name: 'volunteer_available', passed: false, detail: 'No volunteer selected' });
     }

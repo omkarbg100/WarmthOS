@@ -17,9 +17,10 @@ export function loadConfig(overrides = {}) {
     presignExpiresSec: Number(process.env.S3_PRESIGN_EXPIRES_SEC || 900),
     services: { auth: process.env.AUTH_SERVICE_URL || 'http://localhost:3001', relief: process.env.RELIEF_SERVICE_URL || 'http://localhost:3002' },
     tables: { auditLogs: process.env.DDB_AUDIT_LOGS_TABLE || 'warmthos-audit-logs' },
-    buckets: { auditReports: process.env.S3_AUDIT_REPORTS_BUCKET || 'warmthos-audit-reports' },
+    buckets: { auditReports: process.env.S3_AUDIT_REPORTS_BUCKET || 'warmthos-audit-reports', ngoDocuments: process.env.S3_NGO_DOCUMENTS_BUCKET || 'warmthos-ngo-documents' },
     queues: { notifications: process.env.SQS_NOTIFICATIONS_QUEUE_URL || '' },
     stepFunctionsReliefArn: process.env.STEP_FUNCTIONS_RELIEF_ARN || '',
+    pendingRequestSlaMinutes: Number(process.env.PENDING_REQUEST_SLA_MINUTES || 15),
     ...overrides,
   };
 }

@@ -5,12 +5,18 @@ export function createAuditRepository({ config, ddb }) {
   return {
     async log(entry) {
       const item = { auditId: `aud_${randomUUID()}`, createdAt: new Date().toISOString(), ...entry };
-      await ddb.send(new PutCommand({ TableName: table, Item: item }));
+      await ddb.send(new PutCommand({ TableName: table, Item: item, ConditionExpression: 'attribute_not_exists(auditId)' }));
       return item;
     },
     async list(limit = 100) {
-      const { Items } = await ddb.send(new ScanCommand({ TableName: table, Limit: limit }));
-      return (Items || []).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,limit);
+      const items = [];
+      let ExclusiveStartKey;
+      do {
+        const { Items, LastEvaluatedKey } = await ddb.send(new ScanCommand({ TableName: table, ExclusiveStartKey }));
+        items.push(...(Items || []));
+        ExclusiveStartKey = LastEvaluatedKey;
+      } while (ExclusiveStartKey);
+      return items.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,limit);
     },
     async byActor(actorId) {
       const { Items } = await ddb.send(new QueryCommand({ TableName: table, IndexName: 'actorId-createdAt-index', KeyConditionExpression: 'actorId = :a', ExpressionAttributeValues: { ':a': actorId }, ScanIndexForward:false }));

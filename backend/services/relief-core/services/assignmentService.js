@@ -12,7 +12,7 @@ const TRANSITIONS = {
   CANCELLED: [],
 };
 
-export function createAssignmentService({ config, repositories, publicS3, events, logger }) {
+export function createAssignmentService({ config, repositories, publicS3, events, logger, inventoryService }) {
   const { assignments, requests } = repositories;
   const now = () => new Date().toISOString();
 
@@ -50,7 +50,7 @@ export function createAssignmentService({ config, repositories, publicS3, events
     });
     await events.publishNotification({
       event: 'ASSIGNMENT_CREATED',
-      recipientId: volunteerId,
+      recipientId: volunteerId.startsWith('vol_') ? volunteerId.slice(4) : volunteerId,
       recipientRole: 'VOLUNTEER',
       requestId: request.requestId,
       assignmentId,
@@ -75,25 +75,56 @@ export function createAssignmentService({ config, repositories, publicS3, events
     if (!allowed.includes(status)) {
       throw httpError(400, 'INVALID_TRANSITION', `Cannot transition ${assignment.status} -> ${status}`);
     }
-    const events = [...(assignment.events || []), { status, at: now() }];
-    const patch = { status, events };
+    const history = [...(assignment.events || []), { status, at: now() }];
+    const patch = { status, events: history };
     if (status === 'DELIVERED') patch.deliveredAt = now();
     const updated = await assignments.update(assignmentId, patch);
 
+    const stockMeta = { actorId: user?.userId || 'system', requestId: assignment.requestId, assignmentId, region: assignment.dropoff?.name || '' };
     if (status === 'DELIVERED') {
+      if (inventoryService) {
+        await inventoryService.fulfill(assignment.ngoId, assignment.category, assignment.quantity, stockMeta).catch((err) => logger.warn('Inventory fulfill failed', { error: err.message, assignmentId }));
+      }
       await requests.update(assignment.requestId, { status: 'DELIVERED' });
       await events.publishNotification({
-        event: 'DELIVERY_COMPLETED',
-        recipientId: assignment.volunteerId,
-        recipientRole: 'VOLUNTEER',
+          event: 'DELIVERY_COMPLETED',
+          recipientId: assignment.volunteerId.startsWith('vol_') ? assignment.volunteerId.slice(4) : assignment.volunteerId,
+          recipientRole: 'VOLUNTEER',
         requestId: assignment.requestId,
         assignmentId,
         message: 'Delivery marked complete',
       });
     } else if (status === 'IN_TRANSIT') {
       await requests.update(assignment.requestId, { status: 'IN_TRANSIT' });
+    } else if (status === 'CANCELLED') {
+      if (inventoryService) {
+        await inventoryService.release(assignment.ngoId, assignment.category, assignment.quantity, stockMeta).catch((err) => logger.warn('Inventory release failed', { error: err.message, assignmentId }));
+      }
+      await requests.update(assignment.requestId, { status: 'CANCELLED' });
     }
     return updated;
+  }
+
+  async function checkExpiredAssignments() {
+    const maxAgeMinutes = Number(config.unclaimedAssignmentMinutes ?? process.env.UNCLAIMED_ASSIGNMENT_MINUTES ?? 30);
+    const cutoff = Date.now() - maxAgeMinutes * 60 * 1000;
+    const assigned = await assignments.queryByStatus('ASSIGNED');
+    const expired = assigned.filter((a) => {
+      const created = Date.parse(a.createdAt || '');
+      return Number.isFinite(created) && created <= cutoff;
+    });
+    for (const assignment of expired) {
+      await events.publishNotification({
+        event: 'EXPIRED_ASSIGNMENT',
+        recipientId: 'admins',
+        recipientRole: 'ADMIN',
+        requestId: assignment.requestId,
+        assignmentId: assignment.assignmentId,
+        message: `Assignment ${assignment.assignmentId} has not progressed within ${maxAgeMinutes} minutes; escalation required`,
+      }).catch((err) => logger.warn('Expired assignment notification failed', { error: err.message }));
+    }
+    logger.info('Expired assignment check complete', { checked: assigned.length, escalated: expired.length, maxAgeMinutes });
+    return { checked: assigned.length, escalated: expired.length, maxAgeMinutes, assignments: expired };
   }
 
   async function proofUrl(assignmentId, user, { fileName, contentType }) {
@@ -128,5 +159,5 @@ export function createAssignmentService({ config, repositories, publicS3, events
     return assignment;
   }
 
-  return { create, updateStatus, proofUrl, list, getById };
+  return { create, updateStatus, proofUrl, list, getById, checkExpiredAssignments };
 }

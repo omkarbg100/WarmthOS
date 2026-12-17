@@ -6,18 +6,26 @@ const approveSchema = z.object({ requestId: z.string().min(1), ngoId: z.string()
 const rejectSchema = z.object({ requestId: z.string().min(1), reason: z.string().optional(), taskToken: z.string().optional() });
 const parse = (schema, data) => { const r = schema.safeParse(data); if(!r.success){ const e=new Error(r.error.issues.map(i=>i.message).join('; ')); e.status=400; e.code='VALIDATION_ERROR'; throw e;} return r.data; };
 
-export function createAdminRoutes({ service }) {
+function internalOnly(config) {
+  return (req,res,next)=>{ if(req.headers['x-internal-secret']!==config.internalServiceSecret) return res.status(403).json({error:{code:'FORBIDDEN',message:'Invalid internal secret',correlationId:req.correlationId}}); return next(); };
+}
+
+export function createAdminRoutes({ service, config = {} }) {
   const router = express.Router();
   const adminOnly = [identity, requireUser, requireRole('ADMIN','NGO')];
 
   router.get('/api/admin/ngos/pending', ...adminOnly, asyncHandler(async (req,res)=> res.json({ ngos: await service.pendingNgos() })));
   router.post('/api/admin/ngos/:ngoId/verify', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json({ ngo: await service.verifyNgo(req.params.ngoId, parse(verifySchema, req.body), req.user) })));
-  router.get('/api/admin/recommendations/pending', ...adminOnly, asyncHandler(async (req,res)=> res.json({ requests: await service.pendingRecommendations() })));
+  router.get('/api/admin/ngos/:ngoId/documents/download-url', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json(await service.ngoDocumentDownloadUrl(req.params.ngoId, req.query.key, req.user))));
+  router.get('/api/admin/recommendations/pending', ...adminOnly, asyncHandler(async (req,res)=> res.json({ requests: await service.pendingRecommendations(req.user) })));
   router.post('/api/admin/recommendations/:requestId/approve', ...adminOnly, asyncHandler(async (req,res)=> res.json(await service.approve({ ...parse(approveSchema,{...req.body, requestId:req.params.requestId}), }, req.user))));
   router.post('/api/admin/recommendations/:requestId/reject', ...adminOnly, asyncHandler(async (req,res)=> res.json({ request: await service.reject({ ...parse(rejectSchema,{...req.body, requestId:req.params.requestId}) }, req.user) })));
   router.get('/api/admin/operations/overview', ...adminOnly, asyncHandler(async (req,res)=> res.json(await service.overview())));
   router.get('/api/admin/audit-logs', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json({ logs: await service.listAudit(Number(req.query.limit)||100) })));
   router.post('/api/admin/reports/export', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json(await service.exportReport(req.user))));
+
+  // Scheduled checks (EventBridge)
+  router.post('/internal/admin/checks/pending-sla', internalOnly(config), asyncHandler(async (_req,res)=> res.json(await service.checkPendingSla())));
 
   return router;
 }
