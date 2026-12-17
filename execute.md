@@ -4,6 +4,25 @@
 
 ---
 
+## Two-Mode Contract (exactly two runtime modes)
+
+Selected by a single variable `APP_ENV` in the root `.env`. Every service derives its behavior from it — no separate `AUTH_MODE`/`AWS_MODE`/`AI_MODE` drift.
+
+| Concern | `APP_ENV=local` | `APP_ENV=aws` |
+|---|---|---|
+| AWS SDK endpoint | LocalStack (`AWS_ENDPOINT_URL`) | real AWS (endpoint unset) |
+| Auth | local HS256 JWT | Cognito JWKS verification |
+| AI | deterministic mock (`AI_MODE=mock`) | Amazon Bedrock via Strands |
+| Location | Haversine fallback | Amazon Location Service |
+| Workflow | in-process workflow-runner | AWS Step Functions (`waitForTaskToken`) |
+| Messaging | LocalStack SQS/SNS | real SQS/SNS |
+| Frontend hosting | Docker + nginx | Amplify + CloudFront |
+| Backend hosting | docker-compose | ECS Fargate + ALB + ECR |
+
+Docker entrypoints: `docker-compose.yml` (local full stack) and `docker-compose.aws.yml` (override to run containers against real AWS). Terraform lives in `infra/terraform/`.
+
+---
+
 ## Target Project Structure
 
 ```text
@@ -55,8 +74,8 @@ warmthos/
 ### Step 1 — Project Setup, Environment & Local AWS Infrastructure
 Build the project foundation, environment contracts, and local AWS emulation so every service can run and test locally and in Docker.
 
-- [x] **1.1 Single Root Environment Configuration (`.env` / `.env.example`)**
-  - Use a **single root `.env` (and `.env.example`)** for the entire project.
+- [x] **1.1 Single Root Environment Configuration (`.env` / `.env.example` / `.env.aws.example`)**
+  - Use a **single root `.env` (and `.env.example`)** for the entire project. `APP_ENV=local|aws` is the only mode switch.
   - Each independent service loads the single root `.env` directly (`dotenv` in Node.js / `python-dotenv` in Python), `docker-compose.yml` passes `env_file: ./.env`, and `frontend/vite.config.js` sets `envDir: '..'`.
   - Define all WarmthOS variables in one place:
     - Ports (`FRONTEND_PORT=5173`, `GATEWAY_PORT=3000`, `AUTH_PORT=3001`, `RELIEF_PORT=3002`, `AI_PORT=3003`, `ADMIN_PORT=3004`, `NOTIFICATION_PORT=3005`).

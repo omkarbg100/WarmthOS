@@ -6,10 +6,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
 export function loadConfig(overrides = {}) {
+  const appEnv = (process.env.APP_ENV || 'local').toLowerCase();
+  const isLocal = appEnv !== 'aws';
   return {
     port: Number(process.env.PORT || process.env.GATEWAY_PORT || 3000),
     nodeEnv: process.env.NODE_ENV || 'development',
-    authMode: process.env.AUTH_MODE || 'local',
+    appEnv,
+    isLocal,
+    authMode: isLocal ? 'local' : 'aws',
+    awsEndpoint: isLocal ? process.env.AWS_ENDPOINT_URL || '' : '',
     jwtSecret: process.env.JWT_SECRET || '<local-jwt-secret>',
     cognitoIssuer: process.env.COGNITO_ISSUER || '',
     cognitoClientId: process.env.COGNITO_CLIENT_ID || '',
