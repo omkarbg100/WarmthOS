@@ -20,25 +20,29 @@ export function createInventoryService({ config, repositories, cache, serviceCli
       }
     }
     const existing = await inventory.get(ngoId, input.category);
+    const mode = input.mode === 'ADD' ? 'ADD' : 'SET';
+    const beforeAvailable = existing?.availableQuantity || 0;
+    const targetAvailable = mode === 'ADD' ? beforeAvailable + input.availableQuantity : input.availableQuantity;
     const record = await inventory.put({
       ngoId,
       category: input.category,
       region: region || '',
-      availableQuantity: input.availableQuantity,
+      availableQuantity: targetAvailable,
       reservedQuantity: existing?.reservedQuantity || 0,
       createdAt: existing?.createdAt,
     });
     await inventory.addHistory({
       ngoId,
       category: input.category,
-      action: 'RESTOCK',
-      quantity: input.availableQuantity - (existing?.availableQuantity || 0),
-      beforeAvailable: existing?.availableQuantity || 0,
-      afterAvailable: input.availableQuantity,
+      action: mode === 'ADD' ? 'RESTOCK' : 'SET',
+      mode,
+      quantity: targetAvailable - beforeAvailable,
+      beforeAvailable,
+      afterAvailable: targetAvailable,
       actorId: actorId || 'system',
     });
     await invalidate(region, input.category);
-    logger.info('Inventory upserted', { ngoId, category: input.category, available: input.availableQuantity });
+    logger.info('Inventory upserted', { ngoId, category: input.category, mode, available: targetAvailable });
     return record;
   }
 
@@ -90,23 +94,28 @@ export function createInventoryService({ config, repositories, cache, serviceCli
 
   async function checkLowInventory() {
     const threshold = Number(config.lowInventoryThreshold ?? process.env.LOW_INVENTORY_THRESHOLD ?? 5);
+    const windowMinutes = Number(config.lowInventoryAlertWindowMinutes ?? 360);
+    const windowMs = Math.max(1, windowMinutes) * 60 * 1000;
+    const windowBucket = Math.floor(Date.now() / windowMs);
     const all = await inventory.scanAll();
     const low = all.filter((i) => (i.availableQuantity || 0) <= threshold);
     if (events) {
       for (const item of low) {
         await events.publishNotification({
           event: 'LOW_INVENTORY',
+          eventId: `LOW_INVENTORY:${item.ngoId}:${item.category}:${windowBucket}`,
           recipientId: item.ngoId,
           recipientRole: 'NGO',
           message: `${item.category} stock in ${item.region || 'your region'} is low (${item.availableQuantity || 0} available)`,
           category: item.category,
           region: item.region || '',
           availableQuantity: item.availableQuantity || 0,
+          windowMinutes,
         }).catch((err) => logger.warn('Low inventory notification failed', { error: err.message }));
       }
     }
     logger.info('Low inventory check complete', { checked: all.length, alerts: low.length, threshold });
-    return { checked: all.length, alerts: low.length, threshold, items: low };
+    return { checked: all.length, alerts: low.length, threshold, windowMinutes, items: low };
   }
 
   return { upsert, getNgoInventory, getItem, regionalSummary, reserve, release, fulfill, checkLowInventory };

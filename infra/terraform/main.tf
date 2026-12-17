@@ -20,6 +20,7 @@ locals {
     ai-agent     = { port = 3003, cpu = 512, memory = 1024, path = "/health" }
     admin-audit  = { port = 3004, cpu = 256, memory = 512, path = "/health" }
     notification = { port = 3005, cpu = 256, memory = 512, path = "/health" }
+    workflow-runner = { port = 3006, cpu = 256, memory = 512, path = "/health" }
   }
 }
 
@@ -103,6 +104,27 @@ resource "aws_iam_role_policy_attachment" "task_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+resource "aws_secretsmanager_secret" "app" {
+  name                    = "${local.name}/app-secrets"
+  recovery_window_in_days = 0
+}
+
+resource "aws_secretsmanager_secret_version" "app" {
+  secret_id     = aws_secretsmanager_secret.app.id
+  secret_string = jsonencode({
+    INTERNAL_SERVICE_SECRET = var.internal_service_secret
+  })
+}
+
+resource "aws_iam_role_policy" "task_execution_secrets" {
+  name = "${local.name}-ecs-exec-secrets"
+  role = aws_iam_role.task_execution.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [aws_secretsmanager_secret.app.arn] }]
+  })
+}
+
 resource "aws_iam_role" "task" {
   for_each = local.services
   name     = "${local.name}-${each.key}-task"
@@ -152,6 +174,53 @@ resource "aws_s3_bucket" "attachments" { bucket = "${var.project}-${var.environm
 resource "aws_s3_bucket" "ngo_docs"     { bucket = "${var.project}-${var.environment}-ngo-documents" force_destroy = true }
 resource "aws_s3_bucket" "proofs"       { bucket = "${var.project}-${var.environment}-delivery-proofs" force_destroy = true }
 resource "aws_s3_bucket" "reports"      { bucket = "${var.project}-${var.environment}-audit-reports" force_destroy = true }
+
+locals {
+  buckets = {
+    attachments = aws_s3_bucket.attachments.id
+    ngo_docs    = aws_s3_bucket.ngo_docs.id
+    proofs      = aws_s3_bucket.proofs.id
+    reports     = aws_s3_bucket.reports.id
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "this" {
+  for_each                = local.buckets
+  bucket                  = each.value
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+  for_each = local.buckets
+  bucket   = each.value
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+    bucket_key_enabled = true
+  }
+}
+
+resource "aws_s3_bucket_versioning" "this" {
+  for_each = local.buckets
+  bucket   = each.value
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_cors_configuration" "this" {
+  for_each = local.buckets
+  bucket   = each.value
+  cors_rule {
+    allowed_methods = ["GET", "PUT", "POST", "HEAD"]
+    allowed_origins = ["*"]
+    allowed_headers = ["*"]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3000
+  }
+}
 
 resource "aws_cognito_user_pool" "this" {
   name                = "${local.name}-users"
@@ -209,7 +278,7 @@ resource "aws_ecs_task_definition" "svc" {
       {name="AUTH_SERVICE_URL", value="http://${aws_lb.this.dns_name}"},
       {name="RELIEF_SERVICE_URL", value="http://${aws_lb.this.dns_name}"},
       {name="AI_SERVICE_URL", value="http://${aws_lb.this.dns_name}"},
-      {name="INTERNAL_SERVICE_SECRET", value=var.internal_service_secret},
+      {name="WORKFLOW_TRIGGER_MODE", value="stepfunctions"},
       {name="DDB_USERS_TABLE", value=aws_dynamodb_table.users.name},
       {name="DDB_NGOS_TABLE", value=aws_dynamodb_table.ngos.name},
       {name="DDB_VOLUNTEERS_TABLE", value=aws_dynamodb_table.volunteers.name},
@@ -236,6 +305,9 @@ resource "aws_ecs_task_definition" "svc" {
       {name="COGNITO_USER_POOL_ID", value=aws_cognito_user_pool.this.id},
       {name="COGNITO_CLIENT_ID", value=aws_cognito_user_pool_client.web.id},
       {name="COGNITO_ISSUER", value="https://cognito-idp.${var.aws_region}.amazonaws.com/${aws_cognito_user_pool.this.id}"}
+    ]
+    secrets = [
+      { name = "INTERNAL_SERVICE_SECRET", valueFrom = "${aws_secretsmanager_secret.app.arn}:INTERNAL_SERVICE_SECRET::" }
     ]
     logConfiguration = { logDriver="awslogs", options={ awslogs-group=aws_cloudwatch_log_group.svc[each.key].name, awslogs-region=var.aws_region, awslogs-stream-prefix="ecs" } }
   }])

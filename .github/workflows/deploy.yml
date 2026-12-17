@@ -71,14 +71,16 @@ jobs:
           build_push warmthos-ai-agent backend/services/ai-agent
           build_push warmthos-admin-audit backend/services/admin-audit
           build_push warmthos-notification backend/services/notification
+          build_push warmthos-workflow-runner backend/services/workflow-runner
 
       - name: Deploy ECS services
         run: |
           set -euo pipefail
-          for svc in warmthos-gateway warmthos-auth warmthos-relief-core warmthos-ai-agent warmthos-admin-audit warmthos-notification; do
+          SERVICES="warmthos-gateway warmthos-auth warmthos-relief-core warmthos-ai-agent warmthos-admin-audit warmthos-notification warmthos-workflow-runner"
+          for svc in $SERVICES; do
             aws ecs update-service --cluster "$ECS_CLUSTER" --service "$svc" --force-new-deployment --region "$AWS_REGION" >/dev/null
           done
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services warmthos-gateway warmthos-auth warmthos-relief-core warmthos-ai-agent warmthos-admin-audit warmthos-notification --region "$AWS_REGION"
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services $SERVICES --region "$AWS_REGION"
 
       - name: Deploy frontend to S3/CloudFront
         env:

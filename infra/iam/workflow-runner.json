@@ -1,0 +1,9 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes", "sqs:ChangeMessageVisibility"], "Resource": ["arn:aws:sqs:${AWS_REGION}:${ACCOUNT_ID}:warmthos-ai-analysis-queue"] },
+    { "Effect": "Allow", "Action": ["states:StartExecution"], "Resource": ["arn:aws:states:${AWS_REGION}:${ACCOUNT_ID}:stateMachine:warmthos-*-relief-workflow"] },
+    { "Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "arn:aws:logs:${AWS_REGION}:${ACCOUNT_ID}:log-group:/warmthos/${ENVIRONMENT}/workflow-runner:*" },
+    { "Effect": "Allow", "Action": ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], "Resource": "*" }
+  ]
+}

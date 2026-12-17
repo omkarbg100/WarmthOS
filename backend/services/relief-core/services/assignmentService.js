@@ -107,24 +107,30 @@ export function createAssignmentService({ config, repositories, publicS3, events
 
   async function checkExpiredAssignments() {
     const maxAgeMinutes = Number(config.unclaimedAssignmentMinutes ?? process.env.UNCLAIMED_ASSIGNMENT_MINUTES ?? 30);
+    const windowMinutes = Number(config.expiredAssignmentAlertWindowMinutes ?? 60);
+    const windowBucket = Math.floor(Date.now() / (Math.max(1, windowMinutes) * 60 * 1000));
     const cutoff = Date.now() - maxAgeMinutes * 60 * 1000;
-    const assigned = await assignments.queryByStatus('ASSIGNED');
-    const expired = assigned.filter((a) => {
-      const created = Date.parse(a.createdAt || '');
-      return Number.isFinite(created) && created <= cutoff;
+    const staged = await Promise.all(['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].map((status) => assignments.queryByStatus(status)));
+    const active = staged.flat();
+    const expired = active.filter((a) => {
+      const since = Date.parse(a.updatedAt || a.createdAt || '');
+      return Number.isFinite(since) && since <= cutoff;
     });
     for (const assignment of expired) {
       await events.publishNotification({
         event: 'EXPIRED_ASSIGNMENT',
+        eventId: `EXPIRED_ASSIGNMENT:${assignment.assignmentId}:${windowBucket}`,
         recipientId: 'admins',
         recipientRole: 'ADMIN',
         requestId: assignment.requestId,
         assignmentId: assignment.assignmentId,
-        message: `Assignment ${assignment.assignmentId} has not progressed within ${maxAgeMinutes} minutes; escalation required`,
+        status: assignment.status,
+        message: `Assignment ${assignment.assignmentId} (${assignment.status}) has not progressed within ${maxAgeMinutes} minutes; escalation required`,
+        windowMinutes,
       }).catch((err) => logger.warn('Expired assignment notification failed', { error: err.message }));
     }
-    logger.info('Expired assignment check complete', { checked: assigned.length, escalated: expired.length, maxAgeMinutes });
-    return { checked: assigned.length, escalated: expired.length, maxAgeMinutes, assignments: expired };
+    logger.info('Expired assignment check complete', { checked: active.length, escalated: expired.length, maxAgeMinutes });
+    return { checked: active.length, escalated: expired.length, maxAgeMinutes, windowMinutes, assignments: expired };
   }
 
   async function proofUrl(assignmentId, user, { fileName, contentType }) {

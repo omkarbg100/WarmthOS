@@ -10,6 +10,7 @@ import { correlation, errorHandler } from './lib/http.js';
 import { createAuditRepository } from './repositories/auditRepository.js';
 import { createAdminService } from './services/adminService.js';
 import { createAdminRoutes } from './routes/admin.routes.js';
+import { createWorkflowConsumer } from './lib/workflowConsumer.js';
 
 export function createApp(overrides = {}) {
   const config = loadConfig(overrides.config || {});
@@ -21,6 +22,7 @@ export function createApp(overrides = {}) {
   const sfn = overrides.sfn || createSfnClient(config);
   const auditRepo = overrides.auditRepo || createAuditRepository({ config, ddb });
   const service = overrides.service || createAdminService({ config, auditRepo, s3, publicS3, sqs, sfn, logger });
+  const workflowConsumer = overrides.workflowConsumer || (overrides.service ? null : createWorkflowConsumer({ config, sqs, service, logger }));
 
   const app = express();
   app.use(helmet());
@@ -31,8 +33,12 @@ export function createApp(overrides = {}) {
   app.use(createAdminRoutes({ service, config }));
   app.use((req,res)=> res.status(404).json({ error: { code:'NOT_FOUND', message:`Route not found: ${req.method} ${req.originalUrl}` } }));
   app.use(errorHandler(logger));
-  return { app, config, logger };
+  return { app, config, logger, service, workflowConsumer };
 }
 
 const isMain = path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url);
-if (isMain) { const { app, config, logger } = createApp(); app.listen(config.port, () => logger.info(`Admin/Audit listening on ${config.port}`, { appEnv: config.appEnv })); }
+if (isMain) {
+  const { app, config, logger, workflowConsumer } = createApp();
+  app.listen(config.port, () => logger.info(`Admin/Audit listening on ${config.port}`, { appEnv: config.appEnv }));
+  if (workflowConsumer) workflowConsumer.start();
+}

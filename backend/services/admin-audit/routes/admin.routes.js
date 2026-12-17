@@ -21,7 +21,7 @@ export function createAdminRoutes({ service, config = {} }) {
   router.post('/api/admin/recommendations/:requestId/approve', ...adminOnly, asyncHandler(async (req,res)=> res.json(await service.approve({ ...parse(approveSchema,{...req.body, requestId:req.params.requestId}), }, req.user))));
   router.post('/api/admin/recommendations/:requestId/reject', ...adminOnly, asyncHandler(async (req,res)=> res.json({ request: await service.reject({ ...parse(rejectSchema,{...req.body, requestId:req.params.requestId}) }, req.user) })));
   router.get('/api/admin/operations/overview', ...adminOnly, asyncHandler(async (req,res)=> res.json(await service.overview())));
-  router.get('/api/admin/audit-logs', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json({ logs: await service.listAudit(Number(req.query.limit)||100) })));
+  router.get('/api/admin/audit-logs', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json({ logs: await service.listAudit({ limit: Number(req.query.limit)||100, action: req.query.action, entityType: req.query.entityType, actorId: req.query.actorId, entityId: req.query.entityId, from: req.query.from, to: req.query.to }) })));
   router.post('/api/admin/reports/export', identity, requireUser, requireRole('ADMIN'), asyncHandler(async (req,res)=> res.json(await service.exportReport(req.user))));
 
   // Scheduled checks (EventBridge)

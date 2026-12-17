@@ -15,7 +15,15 @@ export function loadConfig(overrides = {}) {
     internalServiceSecret: process.env.INTERNAL_SERVICE_SECRET || '<local-internal-secret>',
     aiServiceUrl: process.env.AI_SERVICE_URL || 'http://localhost:3003',
     reliefServiceUrl: process.env.RELIEF_SERVICE_URL || 'http://localhost:3002',
-    queues: { aiAnalysis: process.env.SQS_AI_ANALYSIS_QUEUE_URL || '' },
+    queues: {
+      aiAnalysis: process.env.SQS_AI_ANALYSIS_QUEUE_URL || '',
+      workflowEvents: process.env.SQS_WORKFLOW_EVENTS_QUEUE_URL || '',
+      notifications: process.env.SQS_NOTIFICATIONS_QUEUE_URL || '',
+    },
+    // local => in-process AI poller; stepfunctions => SQS->StepFunctions bridge.
+    workflowTriggerMode: (process.env.WORKFLOW_TRIGGER_MODE || (isLocal ? 'local' : 'stepfunctions')).toLowerCase(),
+    stepFunctionsReliefArn: process.env.STEP_FUNCTIONS_RELIEF_ARN || '',
+    stepFunctionsHttpConnectionArn: process.env.STEP_FUNCTIONS_HTTP_CONNECTION_ARN || '',
     pollIntervalMs: Number(process.env.WORKFLOW_POLL_MS || 5000),
     ...overrides,
   };

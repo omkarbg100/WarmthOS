@@ -29,6 +29,7 @@ export const inventoryUpsertSchema = z.object({
   category: z.enum(CATEGORIES),
   availableQuantity: z.number().int().min(0),
   region: z.string().optional(),
+  mode: z.enum(['SET', 'ADD']).default('SET'),
 });
 
 export const recommendationSchema = z.object({

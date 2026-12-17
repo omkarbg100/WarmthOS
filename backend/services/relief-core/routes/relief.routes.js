@@ -233,6 +233,26 @@ export function createReliefRoutes({ config, services }) {
     }),
   );
 
+  // Records the Step Functions task token issued for human approval so the
+  // Admin/Audit service can resolve it server-side and complete the workflow.
+  router.post(
+    '/internal/relief/requests/:id/task-token',
+    internal,
+    asyncHandler(async (req, res) => {
+      const request = await requestService.getRequest(req.params.id, null);
+      const taskToken = String(req.body?.taskToken || '');
+      if (!taskToken) throw httpError(400, 'VALIDATION_ERROR', 'taskToken is required');
+      const updated = await services.repositories.requests.update(request.requestId, {
+        aiRecommendation: {
+          ...(request.aiRecommendation || {}),
+          taskToken,
+          taskTokenIssuedAt: new Date().toISOString(),
+        },
+      });
+      res.json({ ok: true, requestId: request.requestId, request: updated });
+    }),
+  );
+
   router.get(
     '/internal/relief/inventory/summary/regional',
     internal,

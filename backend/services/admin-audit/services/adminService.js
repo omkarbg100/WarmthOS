@@ -23,7 +23,11 @@ export function createAdminService({ config, auditRepo, publicS3, s3, sqs, sfn, 
   async function call(base, path, { method='GET', body, headers={} } = {}) {
     const resp = await fetch(`${base.replace(/\/$/,'')}${path}`, { method, headers: { 'content-type':'application/json', 'x-internal-secret': config.internalServiceSecret, ...headers }, body: body ? JSON.stringify(body) : undefined });
     const data = await resp.json().catch(()=> ({}));
-    if (!resp.ok) throw httpError(resp.status>=500?502:resp.status, data?.error?.code || 'UPSTREAM_ERROR', data?.error?.message || `Upstream ${resp.status}`);
+    if (!resp.ok) {
+      const err = httpError(resp.status>=500?502:resp.status, data?.error?.code || 'UPSTREAM_ERROR', data?.error?.message || `Upstream ${resp.status}`);
+      if (data?.error?.details !== undefined) err.details = data.error.details;
+      throw err;
+    }
     return data;
   }
   const notify = async (body) => { if (!config.queues.notifications) return; try { await sqs.send(new SendMessageCommand({ QueueUrl: config.queues.notifications, MessageBody: JSON.stringify({ type:'NOTIFICATION', ...body }) })); } catch(e){ logger.warn('notify failed',{error:e.message}); } };
@@ -67,27 +71,78 @@ export function createAdminService({ config, auditRepo, publicS3, s3, sqs, sfn, 
       const scope = actorNgoIds(actor);
       return requests.filter((r) => (r.aiRecommendation?.rankedNgoIds || []).some((id) => scope.includes(id)));
     },
+    // Human approval can arrive in two shapes:
+    //  - taskToken present (AWS Step Functions `waitForTaskToken`): record the
+    //    decision and let the workflow's AssignResources state perform the
+    //    single reserve + assignment. Never call relief approve here, otherwise
+    //    inventory would be reserved twice.
+    //  - no token (local / direct mode): relief approve performs validation,
+    //    reservation, assignment, and notifications inline.
+    async resolveTaskToken(requestId, provided) {
+      if (provided) return provided;
+      const data = await call(config.services.relief, `/internal/relief/requests/${encodeURIComponent(requestId)}`).catch(() => ({ request: null }));
+      return data?.request?.aiRecommendation?.taskToken || null;
+    },
+    async registerHumanApproval(input) {
+      const requestId = String(input?.requestId || '');
+      const taskToken = String(input?.taskToken || '');
+      if (!requestId || !taskToken) throw httpError(400, 'VALIDATION_ERROR', 'requestId and taskToken are required');
+      const res = await call(config.services.relief, `/internal/relief/requests/${encodeURIComponent(requestId)}/task-token`, { method:'POST', body: { taskToken } });
+      await notify({
+        event: 'HUMAN_APPROVAL_REQUIRED',
+        recipientId: 'admins',
+        recipientRole: 'ADMIN',
+        requestId,
+        message: `Relief request ${requestId} is awaiting human approval`,
+      });
+      return res;
+    },
     async approve(input, actor) {
       await assertNgoScope(actor, input.ngoId);
       await assertNgoRecommendationScope(actor, input.requestId);
-      const result = await call(config.services.relief, '/internal/relief/approve', { method:'POST', body: { ...input, actorId: actor.userId } });
-      await auditRepo.log({ actorId: actor.userId, actorRole: actor.role, action: 'REQUEST_APPROVED', entityType: 'RELIEF_REQUEST', entityId: input.requestId, ngoId: input.ngoId, volunteerId: input.volunteerId });
-      if (input.taskToken) {
-        try { await sfn.send(new SendTaskSuccessCommand({ taskToken: input.taskToken, output: JSON.stringify({ requestId: input.requestId, approved: true, ngoId: input.ngoId, volunteerId: input.volunteerId }) })); } catch(e){ logger.warn('SendTaskSuccess failed',{error:e.message}); }
+      const taskToken = await this.resolveTaskToken(input.requestId, input.taskToken);
+      if (taskToken) {
+        try {
+          await sfn.send(new SendTaskSuccessCommand({
+            taskToken,
+            output: JSON.stringify({
+              requestId: input.requestId,
+              approved: true,
+              ngoId: input.ngoId,
+              volunteerId: input.volunteerId,
+              volunteerName: input.volunteerName || input.volunteerId,
+            }),
+          }));
+        } catch (err) {
+          await sfn.send(new SendTaskFailureCommand({ taskToken, error: 'ApproveFailed', cause: err.message })).catch(() => {});
+          throw httpError(502, 'STEP_FUNCTIONS_CALLBACK_FAILED', err.message);
+        }
+        await auditRepo.log({ actorId: actor.userId, actorRole: actor.role, action: 'REQUEST_APPROVAL_DELEGATED', entityType: 'RELIEF_REQUEST', entityId: input.requestId, ngoId: input.ngoId, volunteerId: input.volunteerId });
+        return { requestId: input.requestId, approved: true, delegatedToWorkflow: true, ngoId: input.ngoId, volunteerId: input.volunteerId };
       }
-      return result;
+      try {
+        const result = await call(config.services.relief, '/internal/relief/approve', { method:'POST', body: { ...input, actorId: actor.userId } });
+        await auditRepo.log({ actorId: actor.userId, actorRole: actor.role, action: 'REQUEST_APPROVED', entityType: 'RELIEF_REQUEST', entityId: input.requestId, ngoId: input.ngoId, volunteerId: input.volunteerId });
+        return result;
+      } catch (err) {
+        await auditRepo.log({ actorId: actor.userId, actorRole: actor.role, action: 'REQUEST_APPROVAL_FAILED', entityType: 'RELIEF_REQUEST', entityId: input.requestId, code: err.code || 'ERROR', reason: err.message }).catch(() => {});
+        throw err;
+      }
     },
     async reject(input, actor) {
       await assertNgoRecommendationScope(actor, input.requestId);
+      const taskToken = await this.resolveTaskToken(input.requestId, input.taskToken);
       const result = await call(config.services.relief, '/internal/relief/reject', { method:'POST', body: { ...input, actorId: actor.userId } });
       await auditRepo.log({ actorId: actor.userId, actorRole: actor.role, action: 'REQUEST_REJECTED', entityType: 'RELIEF_REQUEST', entityId: input.requestId, reason: input.reason || '' });
-      if (input.taskToken) {
-        try { await sfn.send(new SendTaskFailureCommand({ taskToken: input.taskToken, error: 'Rejected', cause: input.reason || 'Rejected by admin' })); } catch(e){ logger.warn('SendTaskFailure failed',{error:e.message}); }
+      if (taskToken) {
+        try { await sfn.send(new SendTaskFailureCommand({ taskToken, error: 'Rejected', cause: input.reason || 'Rejected by admin' })); } catch(e){ logger.warn('SendTaskFailure failed',{error:e.message}); }
       }
       return result.request;
     },
     async checkPendingSla() {
       const slaMinutes = Number(config.pendingRequestSlaMinutes || 15);
+      const windowMinutes = Number(config.pendingRequestSlaAlertWindowMinutes || 60);
+      const windowBucket = Math.floor(Date.now() / (Math.max(1, windowMinutes) * 60 * 1000));
       const cutoff = Date.now() - slaMinutes * 60 * 1000;
       const data = await call(config.services.relief, '/internal/relief/requests?status=PENDING_APPROVAL').catch(()=>({requests:[]}));
       const pending = data.requests || [];
@@ -98,24 +153,73 @@ export function createAdminService({ config, auditRepo, publicS3, s3, sqs, sfn, 
       for (const request of breached) {
         await notify({
           event: 'PENDING_REQUEST_SLA',
+          eventId: `PENDING_REQUEST_SLA:${request.requestId}:${windowBucket}`,
           recipientId: 'admins',
           recipientRole: 'ADMIN',
           requestId: request.requestId,
           message: `Request ${request.requestId} has been pending approval for more than ${slaMinutes} minutes`,
+          windowMinutes,
         });
       }
       await auditRepo.log({ actorId: 'eventbridge', actorRole: 'SYSTEM', action: 'PENDING_REQUEST_SLA_CHECK', entityType: 'RELIEF_REQUEST', entityId: 'scheduled-check', checked: pending.length, breached: breached.length }).catch(()=>{});
-      return { checked: pending.length, breached: breached.length, slaMinutes, requests: breached };
+      return { checked: pending.length, breached: breached.length, slaMinutes, windowMinutes, requests: breached };
     },
     async overview() {
-      const [pending, assigned, delivered] = await Promise.all([
-        call(config.services.relief, '/internal/relief/requests?status=PENDING_APPROVAL').catch(()=>({requests:[]})),
-        call(config.services.relief, '/internal/relief/requests?status=ASSIGNED').catch(()=>({requests:[]})),
-        call(config.services.relief, '/internal/relief/requests?status=DELIVERED').catch(()=>({requests:[]})),
+      const requestStatuses = ['SUBMITTED', 'PENDING_APPROVAL', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'REJECTED', 'CANCELLED'];
+      const threshold = Number(config.lowInventoryThreshold ?? 5);
+      const [byStatus, pendingNgos, verifiedNgos, inventory, recent] = await Promise.all([
+        Promise.all(requestStatuses.map((status) =>
+          call(config.services.relief, `/internal/relief/requests?status=${status}`)
+            .then((d) => [status, d.requests || []])
+            .catch(() => [status, []]),
+        )),
+        call(config.services.auth, '/internal/auth/ngos?status=PENDING').then((d) => d.ngos || []).catch(() => []),
+        call(config.services.auth, '/internal/auth/ngos?status=VERIFIED').then((d) => d.ngos || []).catch(() => []),
+        call(config.services.relief, '/internal/relief/inventory/summary/regional').catch(() => ({ totals: {}, items: [] })),
+        auditRepo.list(10).catch(() => []),
       ]);
-      return { pending: pending.requests?.length||0, assigned: assigned.requests?.length||0, delivered: delivered.requests?.length||0 };
+      const counts = {};
+      const recentRequests = [];
+      for (const [status, requests] of byStatus) {
+        counts[status] = requests.length;
+        recentRequests.push(...requests);
+      }
+      recentRequests.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const items = Array.isArray(inventory.items) ? inventory.items : [];
+      const lowStock = items.filter((i) => (i.availableQuantity || 0) <= threshold);
+      const regional = {};
+      for (const item of items) {
+        const region = item.region || 'unknown';
+        regional[region] = regional[region] || { available: 0, reserved: 0, ngos: new Set() };
+        regional[region].available += item.availableQuantity || 0;
+        regional[region].reserved += item.reservedQuantity || 0;
+        regional[region].ngos.add(item.ngoId);
+      }
+      const regionalDeficits = Object.entries(regional)
+        .map(([region, v]) => ({ region, available: v.available, reserved: v.reserved, ngos: v.ngos.size }))
+        .sort((a, b) => a.available - b.available);
+      const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+      return {
+        pending: counts.PENDING_APPROVAL || 0,
+        submitted: counts.SUBMITTED || 0,
+        assigned: counts.ASSIGNED || 0,
+        inTransit: counts.IN_TRANSIT || 0,
+        delivered: counts.DELIVERED || 0,
+        rejected: counts.REJECTED || 0,
+        cancelled: counts.CANCELLED || 0,
+        total,
+        pendingNgos: pendingNgos.length,
+        verifiedNgos: verifiedNgos.length,
+        lowStockThreshold: threshold,
+        lowStockCount: lowStock.length,
+        lowStock: lowStock.slice(0, 50),
+        inventoryTotals: inventory.totals || {},
+        regionalDeficits,
+        recentRequests: recentRequests.slice(0, 10),
+        recentActivity: recent,
+      };
     },
-    async listAudit(limit) { return auditRepo.list(limit); },
+    async listAudit(filters) { return auditRepo.list(filters); },
     async exportReport(actor) {
       const logs = await auditRepo.list(1000);
       const operations = await this.overview().catch(()=>null);

@@ -1,5 +1,5 @@
 {
-  "Comment": "WarmthOS relief workflow: validate -> AI analysis -> inventory check -> human approval -> assign -> notify",
+  "Comment": "WarmthOS relief workflow: validate -> AI analysis -> inventory check -> human approval (waitForTaskToken) -> assign. AssignResources is the single source of truth for reserve + assignment + notifications; there is deliberately no separate SendNotification state to avoid duplicate REQUEST_APPROVED events.",
   "StartAt": "ValidateRequest",
   "States": {
     "ValidateRequest": {
@@ -53,6 +53,8 @@
     "HumanApproval": {
       "Type": "Task",
       "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "TimeoutSeconds": 86400,
+      "HeartbeatSeconds": 21600,
       "Parameters": {
         "QueueUrl.$": "$.workflowEventsQueueUrl",
         "MessageBody": {
@@ -84,25 +86,23 @@
         }
       },
       "ResultPath": "$.assignment",
-      "Next": "SendNotification",
+      "End": true,
       "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
       "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
-    },
-    "SendNotification": {
-      "Type": "Task",
-      "Resource": "arn:aws:states:::sqs:sendMessage",
-      "Parameters": {
-        "QueueUrl.$": "$.notificationsQueueUrl",
-        "MessageBody": { "event": "REQUEST_APPROVED", "requestId.$": "$.requestId", "message": "Relief request approved and assigned" }
-      },
-      "End": true
     },
     "NotifyFailure": {
       "Type": "Task",
       "Resource": "arn:aws:states:::sqs:sendMessage",
       "Parameters": {
         "QueueUrl.$": "$.notificationsQueueUrl",
-        "MessageBody": { "event": "WORKFLOW_FAILED", "requestId.$": "$.requestId", "message": "Relief workflow failed; manual review required" }
+        "MessageBody": {
+          "event": "WORKFLOW_FAILED",
+          "recipientId": "admins",
+          "recipientRole": "ADMIN",
+          "requestId.$": "$.requestId",
+          "message": "Relief workflow failed; manual review required",
+          "error.$": "States.JsonToString($.error)"
+        }
       },
       "End": true
     }

@@ -66,3 +66,97 @@ test('authorized NGO scope is enforced', async () => {
     (err)=> err.status===403,
   );
 });
+
+test('approve with taskToken delegates to workflow exactly once (no duplicate reserve)', async () => {
+  const fetched = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => { fetched.push({ url: String(url), method: opts.method || 'GET' }); return { ok: true, status: 200, json: async () => ({}) }; };
+  try {
+    const sent = [];
+    const sfn = { send: async (cmd) => { sent.push({ name: cmd.constructor.name, input: cmd.input }); return {}; } };
+    const service = createAdminService(serviceDeps({ sfn }));
+    const result = await service.approve({ requestId: 'req_1', ngoId: 'ngo_1', volunteerId: 'vol_1', taskToken: 'tok_1' }, { userId: 'admin', role: 'ADMIN', ngoIds: [] });
+    assert.equal(result.delegatedToWorkflow, true);
+    const approveCall = fetched.find((f) => f.method === 'POST' && f.url.includes('/internal/relief/approve'));
+    assert.equal(approveCall, undefined);
+    const success = sent.find((s) => s.name === 'SendTaskSuccessCommand' && s.input.taskToken === 'tok_1');
+    assert.ok(success);
+    assert.deepEqual(JSON.parse(success.input.output).ngoId, 'ngo_1');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('approve resolves a server-stored task token when the client omits it', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/internal/relief/requests/req_1')) {
+      return { ok: true, status: 200, json: async () => ({ request: { requestId: 'req_1', aiRecommendation: { taskToken: 'stored_tok' } } }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  try {
+    const sent = [];
+    const sfn = { send: async (cmd) => { sent.push({ name: cmd.constructor.name, input: cmd.input }); return {}; } };
+    const service = createAdminService(serviceDeps({ sfn }));
+    const result = await service.approve({ requestId: 'req_1', ngoId: 'ngo_1', volunteerId: 'vol_1' }, { userId: 'admin', role: 'ADMIN', ngoIds: [] });
+    assert.equal(result.delegatedToWorkflow, true);
+    assert.ok(sent.find((s) => s.name === 'SendTaskSuccessCommand' && s.input.taskToken === 'stored_tok'));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('relief validation failure details propagate to the caller', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/internal/relief/requests/')) {
+      return { ok: true, status: 200, json: async () => ({ request: {} }) };
+    }
+    return { ok: false, status: 422, json: async () => ({ error: { code: 'VALIDATION_FAILED', message: 'Backend validation failed', details: [{ name: 'inventory_sufficient', passed: false }] } }) };
+  };
+  try {
+    const service = createAdminService(serviceDeps());
+    await assert.rejects(
+      service.approve({ requestId: 'req_1', ngoId: 'ngo_1', volunteerId: 'vol_1' }, { userId: 'admin', role: 'ADMIN', ngoIds: [] }),
+      (err) => err.status === 422 && Array.isArray(err.details) && err.details[0].name === 'inventory_sufficient',
+    );
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('overview returns rich KPIs across requests, NGOs, and inventory', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/internal/auth/ngos?status=PENDING')) return { ok: true, status: 200, json: async () => ({ ngos: [{ ngoId: 'n1' }] }) };
+    if (u.includes('/internal/auth/ngos?status=VERIFIED')) return { ok: true, status: 200, json: async () => ({ ngos: [{}, {}] }) };
+    if (u.includes('/internal/relief/inventory/summary/regional')) return { ok: true, status: 200, json: async () => ({ totals: { FOOD: { available: 3 } }, items: [{ ngoId: 'n1', category: 'FOOD', region: 'Delhi', availableQuantity: 1, reservedQuantity: 0 }] }) };
+    if (u.includes('/internal/relief/requests?status=')) {
+      const status = u.split('status=')[1];
+      const requests = status === 'PENDING_APPROVAL' ? [{ requestId: 'a' }, { requestId: 'b' }] : (status === 'DELIVERED' ? [{ requestId: 'c' }] : []);
+      return { ok: true, status: 200, json: async () => ({ requests }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  try {
+    const service = createAdminService(serviceDeps({ auditRepo: { list: async () => [{ auditId: 'x' }], log: async () => ({}) } }));
+    const overview = await service.overview();
+    assert.equal(overview.pending, 2);
+    assert.equal(overview.delivered, 1);
+    assert.equal(overview.pendingNgos, 1);
+    assert.equal(overview.verifiedNgos, 2);
+    assert.equal(overview.lowStockCount, 1);
+    assert.equal(overview.regionalDeficits[0].region, 'Delhi');
+    assert.equal(overview.recentActivity.length, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('audit repository filters by action, actor, and entity', async () => {
+  const { createAuditRepository } = await import('../repositories/auditRepository.js');
+  const items = [
+    { auditId: 'a', action: 'NGO_VERIFICATION', entityType: 'NGO', entityId: 'n1', actorId: 'u1', createdAt: '2026-01-01T00:00:00.000Z' },
+    { auditId: 'b', action: 'REQUEST_APPROVED', entityType: 'RELIEF_REQUEST', entityId: 'r1', actorId: 'u2', createdAt: '2026-01-02T00:00:00.000Z' },
+  ];
+  const ddb = { send: async () => ({ Items: items }) };
+  const repo = createAuditRepository({ config: { tables: { auditLogs: 't' } }, ddb });
+  assert.equal((await repo.list({ action: 'NGO_VERIFICATION' })).length, 1);
+  assert.equal((await repo.list({ actorId: 'u2' }))[0].auditId, 'b');
+  assert.equal((await repo.list({ entityId: 'n1' }))[0].auditId, 'a');
+  assert.equal((await repo.list({ entityType: 'NGO' })).length, 1);
+});

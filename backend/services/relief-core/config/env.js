@@ -25,7 +25,9 @@ export function loadConfig(overrides = {}) {
     redisPrefix: process.env.REDIS_KEY_PREFIX || 'warmthos:',
     cacheTtlSec: Number(process.env.RELIEF_CACHE_TTL_SEC || 60),
     lowInventoryThreshold: Number(process.env.LOW_INVENTORY_THRESHOLD || 5),
+    lowInventoryAlertWindowMinutes: Number(process.env.LOW_INVENTORY_ALERT_WINDOW_MINUTES || 360),
     unclaimedAssignmentMinutes: Number(process.env.UNCLAIMED_ASSIGNMENT_MINUTES || 30),
+    expiredAssignmentAlertWindowMinutes: Number(process.env.EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES || 60),
     locationPlaceIndex: process.env.LOCATION_PLACE_INDEX || 'warmthos-place-index',
     locationRouteCalculator: process.env.LOCATION_ROUTE_CALCULATOR || 'warmthos-route-calculator',
     services: {

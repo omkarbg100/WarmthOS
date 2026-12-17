@@ -26,6 +26,7 @@ export function loadConfig(overrides = {}) {
     tables: { notifications: process.env.DDB_NOTIFICATIONS_TABLE || 'warmthos-notifications', processedEvents: process.env.DDB_PROCESSED_EVENTS_TABLE || 'warmthos-processed-events', users: process.env.DDB_USERS_TABLE || 'warmthos-users' },
     queues: { notifications: process.env.SQS_NOTIFICATIONS_QUEUE_URL || '' },
     pollIntervalMs: Number(process.env.NOTIFICATION_POLL_MS || 5000),
+    processedEventTtlSec: Number(process.env.PROCESSED_EVENT_TTL_SEC || 604800),
     eventRouting: parseEventRouting(process.env.NOTIFICATION_EVENT_ROUTING || process.env.EVENT_ROUTING || '{}'),
     ...overrides,
   };

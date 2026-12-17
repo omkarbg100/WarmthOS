@@ -194,6 +194,33 @@ test('scheduled checks emit low inventory and expired assignment alerts', async 
   assert.equal(result.alerts, 1);
   assert.equal(notifications[0].event, 'LOW_INVENTORY');
   assert.equal(notifications[0].recipientId, 'ngo_1');
+  assert.match(notifications[0].eventId, /^LOW_INVENTORY:ngo_1:FOOD:/);
+});
+
+test('inventory upsert supports SET and ADD restock modes without dropping reservations', async () => {
+  const { createInventoryService } = await import('../services/inventoryService.js');
+  let stored = { ngoId: 'ngo_1', category: 'FOOD', region: 'Delhi', availableQuantity: 10, reservedQuantity: 2, createdAt: 'x' };
+  const inventory = {
+    get: async () => stored,
+    put: async (item) => { stored = { ...stored, ...item }; return stored; },
+    addHistory: async (h) => { stored.lastHistory = h; },
+  };
+  const service = createInventoryService({
+    config: {},
+    repositories: { inventory },
+    cache: { key: (x) => x, get: async () => null, set: async () => {}, del: async () => {} },
+    serviceClient: {},
+    logger: { info() {}, warn() {} },
+    events: {},
+  });
+  await service.upsert('ngo_1', { category: 'FOOD', availableQuantity: 5, mode: 'ADD' });
+  assert.equal(stored.availableQuantity, 15);
+  assert.equal(stored.reservedQuantity, 2);
+  assert.equal(stored.lastHistory.mode, 'ADD');
+  assert.equal(stored.lastHistory.quantity, 5);
+  await service.upsert('ngo_1', { category: 'FOOD', availableQuantity: 7, mode: 'SET' });
+  assert.equal(stored.availableQuantity, 7);
+  assert.equal(stored.lastHistory.mode, 'SET');
 });
 
 test('request creation publishes REQUEST_SUBMITTED and AI analysis events', async () => {

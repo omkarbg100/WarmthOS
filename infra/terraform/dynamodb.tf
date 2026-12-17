@@ -3,6 +3,14 @@
 resource "aws_dynamodb_table" "users" {
   name         = "${var.project}-users"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "userId"
 
   attribute {
@@ -24,6 +32,14 @@ resource "aws_dynamodb_table" "users" {
 resource "aws_dynamodb_table" "ngos" {
   name         = "${var.project}-ngos"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "ngoId"
 
   attribute {
@@ -50,6 +66,14 @@ resource "aws_dynamodb_table" "ngos" {
 resource "aws_dynamodb_table" "volunteers" {
   name         = "${var.project}-volunteers"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "volunteerId"
 
   attribute {
@@ -76,6 +100,14 @@ resource "aws_dynamodb_table" "volunteers" {
 resource "aws_dynamodb_table" "relief_requests" {
   name         = "${var.project}-relief-requests"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "requestId"
 
   attribute {
@@ -128,6 +160,14 @@ resource "aws_dynamodb_table" "relief_requests" {
 resource "aws_dynamodb_table" "inventory" {
   name         = "${var.project}-inventory"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "ngoId"
   range_key    = "category"
 
@@ -144,6 +184,14 @@ resource "aws_dynamodb_table" "inventory" {
 resource "aws_dynamodb_table" "inventory_history" {
   name         = "${var.project}-inventory-history"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "ngoId"
   range_key    = "historyId"
 
@@ -160,6 +208,14 @@ resource "aws_dynamodb_table" "inventory_history" {
 resource "aws_dynamodb_table" "recommendations" {
   name         = "${var.project}-recommendations"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "requestId"
   range_key    = "ngoId"
 
@@ -187,6 +243,14 @@ resource "aws_dynamodb_table" "recommendations" {
 resource "aws_dynamodb_table" "assignments" {
   name         = "${var.project}-assignments"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "assignmentId"
 
   attribute {
@@ -224,6 +288,14 @@ resource "aws_dynamodb_table" "assignments" {
 resource "aws_dynamodb_table" "audit_logs" {
   name         = "${var.project}-audit-logs"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "auditId"
 
   attribute {
@@ -261,6 +333,14 @@ resource "aws_dynamodb_table" "audit_logs" {
 resource "aws_dynamodb_table" "notifications" {
   name         = "${var.project}-notifications"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "recipientId"
   range_key    = "notificationId"
 
@@ -277,10 +357,23 @@ resource "aws_dynamodb_table" "notifications" {
 resource "aws_dynamodb_table" "processed_events" {
   name         = "${var.project}-processed-events"
   billing_mode = "PAY_PER_REQUEST"
+
+  server_side_encryption {
+    enabled = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
   hash_key     = "eventId"
 
   attribute {
     name = "eventId"
     type = "S"
+  }
+
+  ttl {
+    attribute_name = "expiresAt"
+    enabled        = true
   }
 }
