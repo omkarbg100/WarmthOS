@@ -35,6 +35,7 @@ Full documentation lives in [`docs/`](./docs/README.md):
 | [docs/local-development.md](./docs/local-development.md) | Run locally, Docker, testing, E2E, troubleshooting |
 | [docs/configuration.md](./docs/configuration.md) | Environment variables, local vs AWS, secrets |
 | [docs/infrastructure.md](./docs/infrastructure.md) | LocalStack, Terraform, IAM, monitoring, secrets, CI/CD |
+| [docs/aws-setup.md](./docs/aws-setup.md) | **Step-by-step AWS deployment runbook** (service + config per step) |
 | [docs/testing.md](./docs/testing.md) | Test commands, coverage, E2E, verification log |
 | [docs/remaining-work.md](./docs/remaining-work.md) | **What is remaining**, checklist audit, known gaps, bugs fixed |
 

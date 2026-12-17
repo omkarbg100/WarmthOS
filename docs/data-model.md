@@ -74,7 +74,8 @@ approvedBy, approvedNgoId, approvedVolunteerId, approvedAt }`.
   `action` (`RESERVE`, `RELEASE`, `FULFILL`, `RESTOCK`, …), `quantity`,
   `beforeAvailable`, `afterAvailable`, `actorId`, `requestId`, `assignmentId`,
   `region`, `createdAt`. (`RESERVE` / `RELEASE` / `FULFILL` written by repo;
-  `RESTOCK` by `inventoryService.upsert`.)
+  `RESTOCK` by `inventoryService.upsert`, which supports `mode: ADD` to
+  increment or `mode: SET` to overwrite `availableQuantity`.)
 
 ### `warmthos-assignments` (`DDB_ASSIGNMENTS_TABLE`)
 - **PK `assignmentId`** (`asg_<uuid>`); GSIs **`volunteerId-status-index`**
@@ -124,11 +125,12 @@ approvedBy, approvedNgoId, approvedVolunteerId, approvedAt }`.
 ### `warmthos-processed-events` (`DDB_PROCESSED_EVENTS_TABLE`)
 - **PK `eventId`.** `eventId` derivation `body.eventId ||
   body.idempotencyKey || (requestId ? event:requestId:recipientId :
-  messageId)`. Conditional put `attribute_not_exists(eventId)`; `processedAt`.
-  `DUPLICATE` events skipped; SQS message deleted when `DUPLICATE` returned;
-  failed claimed events are released for retry. Scheduled checks should set
-  stable or re-alert `eventId` per caller; see remaining scheduled-check
-  idempotency work.
+  messageId)`. Conditional put `attribute_not_exists(eventId)`; `processedAt`;
+  `expiresAt` epoch (DynamoDB TTL enabled, `PROCESSED_EVENT_TTL_SEC`, default
+  7 days). `DUPLICATE` events skipped; SQS message deleted when `DUPLICATE`
+  returned; failed claimed events are released for retry. Scheduled checks set
+  windowed `eventId`s so runs within a window dedupe while later windows
+  re-alert (see [workflow.md](./workflow.md) §5).
 
 ## 2. Request statuses
 
@@ -166,8 +168,8 @@ categories `BLANKETS`, `CLOTHES`, `FOOD`, `MEDICINES`, `SHELTER`. Urgency
 
 | Queue | Producers | Consumers | Body |
 |---|---|---|---|
-| `warmthos-ai-analysis-queue` | Relief Core `AI_ANALYSIS_REQUESTED`, request created | Workflow Runner (local) / Step Functions trigger / `sqs-to-stepfunctions.mjs` (AWS parity, gap) | `{ type:'AI_ANALYSIS_REQUESTED', requestId }` |
-| `warmthos-notifications-queue` | Relief Core `NOTIFICATION`, Admin `NOTIFICATION`, Step Functions `SendNotification`, scheduled checks | Notification service | `{ type, event, recipientId, recipientRole, requestId?, assignmentId?, message, … }` |
+| `warmthos-ai-analysis-queue` | Relief Core `AI_ANALYSIS_REQUESTED`, request created | Workflow Runner (`local` poller or `stepfunctions` SQS→StartExecution bridge on ECS) | `{ type:'AI_ANALYSIS_REQUESTED', requestId }` |
+| `warmthos-notifications-queue` | Relief Core `NOTIFICATION` (incl. `REQUEST_APPROVED` from `approvalService`), Admin `NOTIFICATION`, scheduled checks | Notification service | `{ type, event, recipientId, recipientRole, requestId?, assignmentId?, message, … }` |
 | `warmthos-workflow-events-queue` | Relief Core `WORKFLOW_EVENT`, approval `REQUEST_APPROVED`, Step Functions `HumanApproval`, scheduled | Admin-audit / Step Functions `waitForTaskToken`, consumers per config | `{ type:'WORKFLOW_EVENT', event, requestId, … }`, `HUMAN_APPROVAL_REQUIRED` `{ requestId, taskToken, recommendation, inventory }` |
 
 **DLQs:** `warmthos-ai-analysis-dlq`, `warmthos-notifications-dlq`,
@@ -189,5 +191,7 @@ retries.
   rate limiting; not source of truth; `RELIEF_CACHE_TTL_SEC`.
 - **Terraform** `infra/terraform/dynamodb.tf`, `main.tf`, `variables.tf`;
   project name `warmthos`, `environment`, tables `warmthos-*`; on-demand
-  billing; S3 `force_destroy` in baseline (not production-safe); KMS /
-  backups / PITR / WAF hardening **remaining**.
+  billing; SSE (AWS-managed) + PITR enabled on all tables; TTL on
+  `warmthos-processed-events`; S3 public access blocked / SSE / versioning;
+  S3 `force_destroy` in baseline (not production-safe); KMS customer-managed
+  keys / WAF hardening **remaining**.

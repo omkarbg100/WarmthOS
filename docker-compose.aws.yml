@@ -2,6 +2,9 @@
 # Usage:
 #   cp .env.aws.example .env   # fill real values
 #   docker compose -f docker-compose.yml -f docker-compose.aws.yml up --build
+#
+# `!override` replaces the base `depends_on` so services no longer wait on the
+# (profiled-out) LocalStack/Redis containers when targeting real AWS.
 services:
   localstack:
     profiles: ["local-only"]
@@ -14,7 +17,7 @@ services:
       - AWS_ENDPOINT_URL=
       - S3_PUBLIC_ENDPOINT=
       - REDIS_URL=${REDIS_URL}
-    depends_on: {}
+    depends_on: !override {}
 
   relief-core:
     environment:
@@ -22,7 +25,7 @@ services:
       - AWS_ENDPOINT_URL=
       - S3_PUBLIC_ENDPOINT=
       - REDIS_URL=${REDIS_URL}
-    depends_on:
+    depends_on: !override
       auth:
         condition: service_started
 
@@ -30,14 +33,14 @@ services:
     environment:
       - APP_ENV=aws
       - AWS_ENDPOINT_URL=
-    depends_on: {}
+    depends_on: !override {}
 
   admin-audit:
     environment:
       - APP_ENV=aws
       - AWS_ENDPOINT_URL=
       - S3_PUBLIC_ENDPOINT=
-    depends_on:
+    depends_on: !override
       auth:
         condition: service_started
       relief-core:
@@ -47,13 +50,13 @@ services:
     environment:
       - APP_ENV=aws
       - AWS_ENDPOINT_URL=
-    depends_on: {}
+    depends_on: !override {}
 
   gateway:
     environment:
       - APP_ENV=aws
       - REDIS_URL=${REDIS_URL}
-    depends_on:
+    depends_on: !override
       auth:
         condition: service_started
       relief-core:
@@ -65,5 +68,7 @@ services:
       notification:
         condition: service_started
 
+  # In AWS, the ECS workflow-runner bridges SQS->Step Functions. Keep the
+  # local one off unless you are intentionally testing the bridge from here.
   workflow-runner:
     profiles: ["local-only"]

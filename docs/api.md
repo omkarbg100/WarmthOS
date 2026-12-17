@@ -23,9 +23,9 @@ Codes include `UNAUTHORIZED`, `INVALID_TOKEN`, `FORBIDDEN`, `NOT_FOUND`,
 `VALIDATION_ERROR`, `VALIDATION_FAILED`, `INSUFFICIENT_STOCK`,
 `INVALID_STATE`, `REQUEST_NOT_FOUND`, `NGO_NOT_FOUND`, `EMAIL_EXISTS`,
 `RATE_LIMITED`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`. `422
-VALIDATION_FAILED` responses carry `err.details` = failed matching checks
-(some propagation of `details` through Admin → Gateway depends on error
-serialization; Relief Core attaches it).
+VALIDATION_FAILED` responses carry `err.details` = failed matching checks;
+Relief Core attaches them, Admin surfaces them, and the Gateway serializes
+`details` back to callers.
 
 **Roles.** `CITIZEN`, `NGO`, `VOLUNTEER`, `ADMIN`. Admin routes require
 `ADMIN`; approval also permits authorized `NGO` scope; NGO routes scope to
@@ -193,6 +193,9 @@ matching; `PENDING_APPROVAL` set after AI.)
 - `GET /internal/relief/recommendations/:requestId`
 - `POST /internal/relief/approve` — `{ requestId, ngoId, volunteerId,
   volunteerName?, actorId? }` → `{ assignment, validation }`
+- `POST /internal/relief/requests/:id/task-token` `{ taskToken, recommendation?,
+  inventory? }` — records the Step Functions task token on the request
+  (called by the admin-audit workflow-events consumer).
 - `POST /internal/relief/reject` — `{ requestId, reason?, actorId? }`
 - `POST /internal/relief/checks/low-inventory` → `{ checked, alerts,
   threshold, items }`
@@ -235,24 +238,22 @@ matching; `PENDING_APPROVAL` set after AI.)
   filtered to eligible `ngoId`s for NGO role)
 - `POST /api/admin/recommendations/:requestId/approve`
   `{ requestId(path), ngoId, volunteerId, volunteerName?, taskToken? }`
-  → `{ assignment, validation }`; re-validation + atomic reserve + assign;
-  audit `REQUEST_APPROVED`; notification `REQUEST_APPROVED`; Step
-  Functions `SendTaskSuccess` when `taskToken`. `422 VALIDATION_FAILED`,
-  `409`, `403`, `400`. **Note:** `SendTaskFailure` on approve-side
-  validation failure when `taskToken` is present is a
-  [remaining](remaining-work.md) gap; `SendTaskFailure` is currently sent
-  only on `reject`.
+  → `{ assignment, validation, ... }`. With `taskToken`, Admin only calls
+  Step Functions `SendTaskSuccess` and `AssignResources` performs the single
+  re-validation + reserve + assign + `REQUEST_APPROVED` notification.
+  Without a token, Admin calls Relief Core `/internal/relief/approve` inline.
+  `422 VALIDATION_FAILED` (with `details`), `409`, `403`, `400`.
+  `SendTaskFailure` is sent if the `SendTaskSuccess` callback itself fails.
 - `POST /api/admin/recommendations/:requestId/reject`
   `{ reason?, taskToken? }`; audit `REQUEST_REJECTED`; notification
   `REQUEST_REJECTED`; `SendTaskFailure` when `taskToken`; request
   `REJECTED`.
-- `GET /api/admin/operations/overview` → `{ pending, assigned, delivered
-  }` (counts from Relief Core `PENDING_APPROVAL` / `ASSIGNED` /
-  `DELIVERED`; upstream failures → 0). The Admin dashboard adds regional
-  deficit / reserved-stock KPIs client-side from
-  `GET /api/relief/inventory/summary/regional`. Richer KPIs (verified NGO
-  counts, low-stock totals, SLA breaches, recent activity) are a
-  [remaining](remaining-work.md) gap.
+- `GET /api/admin/operations/overview` → rich operations KPIs: request
+  status counts (`pending`, `submitted`, `assigned`, `inTransit`,
+  `delivered`, `rejected`, `cancelled`, `total`), `pendingNgos`,
+  `verifiedNgos`, `lowStockThreshold`, `lowStockCount`, `lowStock`,
+  `inventoryTotals`, `regionalDeficits`, `recentRequests`, `recentActivity`.
+  The Admin dashboard consumes these directly.
 - `GET /api/admin/audit-logs` `?limit=` → `{ logs }` (immutable;
   `auditId`, `actorId`, `actorRole`, `action`, `entityType`, `entityId`,
   `createdAt`, …; event `metadata` fields are stored per action;
@@ -308,11 +309,12 @@ matching; `PENDING_APPROVAL` set after AI.)
 
 ---
 
-## Workflow Runner (`:3006`, local only; `x-internal-secret` for upstream)
-- `GET /health`
-- Internal consumption only; no public API. Consumes
-  `warmthos-ai-analysis-queue`; calls AI + Relief Core. Local Step
-  Functions parity script `infra/scripts/sqs-to-stepfunctions.mjs`.
+## Workflow Runner (`:3006`; `x-internal-secret` for upstream)
+- `GET /health` (reports `local-poller` vs `stepfunctions-trigger` mode).
+- Internal consumption only; no public API. In `local` mode it consumes
+  `warmthos-ai-analysis-queue`, calls AI + Relief Core; in `stepfunctions`
+  mode (ECS/AWS) it starts one Step Functions execution per message.
+  `infra/scripts/sqs-to-stepfunctions.mjs` remains a standalone reference.
 
 ---
 

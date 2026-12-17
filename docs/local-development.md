@@ -57,11 +57,11 @@ cp .env.aws.example .env    # fill real values (APP_ENV=aws, AI_MODE=bedrock, �
 docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
 ```
 LocalStack + local Redis disabled; `REDIS_URL` external. `AWS_ENDPOINT_URL`
-unset; real AWS credentials/roles. Step Functions used instead of Workflow
-Runner; **SQS→Step Functions trigger not wired by default** (see
-[workflow.md](./workflow.md) + [remaining-work.md](./remaining-work.md)).
-Deploy-ready Terraform: `cd infra/terraform && terraform init &&
-terraform plan`; build/push images to ECR; `.github/workflows/deploy.yml`.
+unset; real AWS credentials/roles. Workflow Runner runs in
+`WORKFLOW_TRIGGER_MODE=stepfunctions` as the SQS→Step Functions bridge (see
+[workflow.md](./workflow.md)). Deploy-ready Terraform: `cd infra/terraform
+&& terraform init && terraform plan`; build/push images to ECR;
+`.github/workflows/deploy.yml`.
 Optional VPS `.github/workflows/deployment_docker.yml`.
 
 ## First-time smoke test

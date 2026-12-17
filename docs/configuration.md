@@ -51,8 +51,11 @@ the only mode switch (`local` | `aws`). `is_local = app_env != "aws"`.
 - `AWS_REGION=us-east-1`; `AWS_ACCESS_KEY_ID`; `AWS_SECRET_ACCESS_KEY`
   (local LocalStack `test`/`test`; AWS prefer instance/task role); session
   token per AWS SDK if used; `AWS_ENDPOINT_URL` (local; cleared AWS).
-- `BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION` — secrets template
-  only; **not read by current code**; `BEDROCK_MODEL_ID` is read.
+- `BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION` — applied to Bedrock
+  calls when `BEDROCK_GUARDRAIL_ID` is set.
+- `AI_REQUEST_TIMEOUT_SECONDS`, `AI_CONNECT_TIMEOUT_SECONDS`,
+  `AI_MAX_RETRIES`, `AI_MAX_PROMPT_CHARS`, `AI_MAX_TOOL_OUTPUT_CHARS` —
+  timeouts/retries and prompt/tool-output caps.
 - `PORT`, `AI_PORT`; `RELIEF_SERVICE_URL`, `AUTH_SERVICE_URL`;
   `INTERNAL_SERVICE_SECRET`; `ENABLE_XRAY`; `LOG_LEVEL`; `APP_ENV`.
 - No `OPENAI_*`, no `ANTHROPIC_API_KEY`, no `OLLAMA_*`; LLM provider is
@@ -148,7 +151,14 @@ to in-app, then per-user `inApp` removes disabled records.
   `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`, `ECS_CLUSTER`, `FRONTEND_S3_BUCKET`,
   `CLOUDFRONT_DISTRIBUTION_ID`; vars `VITE_*`. (Also `DOCKER_*` /
   `SSH_*` for `deployment_docker.yml`.) GitHub Actions `deploy.yml`
-  currently deploys 6 ECS services, not `workflow-runner`, in AWS mode.
+  deploys 7 ECS services (including `workflow-runner`) and runs a
+  `terraform validate` job.
+- `WORKFLOW_TRIGGER_MODE=local|stepfunctions` selects the workflow-runner
+  mode; `STEP_FUNCTIONS_RELIEF_ARN`, `STEP_FUNCTIONS_HTTP_CONNECTION_ARN`.
+- `PENDING_REQUEST_SLA_ALERT_WINDOW_MINUTES`,
+  `EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES`,
+  `LOW_INVENTORY_ALERT_WINDOW_MINUTES`, `PROCESSED_EVENT_TTL_SEC` control
+  scheduled-check re-alert windows and processed-event TTL.
 
 ## What you can change (per execute.md contract)
 Tone/length/format only per user; here configuration contract: name +

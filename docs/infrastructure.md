@@ -37,27 +37,30 @@ fmt / validate / plan -out tfplan / apply tfplan`.
   `/api/admin`,`/internal/admin`,`/api/notifications`, gateway `/api`,
   `/health`); `/api/health/services`. HTTPS in production must be added
   (baseline `aws_lb_listener.http`; TLS termination remaining); no WAF.
-- **Compute:** ECS Fargate cluster; **6 services** `gateway`, `auth`,
-  `relief-core`, `ai-agent`, `admin-audit`, `notification`; CPU/memory;
-  `PORT`; task execution role + per-service task roles; **ECR** repo per
-  service; CloudWatch log group per service; `AI_MODE=bedrock`;
-  `APP_ENV=aws`; `BEDROCK_MODEL_ID=anthropic.claude-3-5-sonnet-20240620-v1:0`;
-  `BEDROCK_GUARDRAIL_*` not injected; `LOCATION_*`; Cognito; DynamoDB;
-  S3; SQS; SNS; `STEP_FUNCTIONS_RELIEF_ARN`;
-  `STEP_FUNCTIONS_HTTP_CONNECTION_ARN`. **`workflow-runner` not in
-  Terraform ECS** (local only); AWS uses Step Functions; **SQS→Step
-  Functions trigger not attached** (remaining).
+- **Compute:** ECS Fargate cluster; **7 services** `gateway`, `auth`,
+  `relief-core`, `ai-agent`, `admin-audit`, `notification`,
+  `workflow-runner`; CPU/memory; `PORT`; task execution role + per-service
+  task roles; **ECR** repo per service; CloudWatch log group per service;
+  `AI_MODE=bedrock`; `APP_ENV=aws`;
+  `BEDROCK_MODEL_ID=anthropic.claude-3-5-sonnet-20240620-v1:0`;
+  `BEDROCK_GUARDRAIL_*` passed through when set; `LOCATION_*`; Cognito;
+  DynamoDB; S3; SQS; `STEP_FUNCTIONS_RELIEF_ARN`;
+  `STEP_FUNCTIONS_HTTP_CONNECTION_ARN`. **`workflow-runner` is deployed on
+  ECS** in `WORKFLOW_TRIGGER_MODE=stepfunctions` as the SQS→Step Functions
+  bridge; `INTERNAL_SERVICE_SECRET` is injected from Secrets Manager rather
+  than plaintext env.
 - **DynamoDB** tables + GSIs (`warmthos-users`, `warmthos-ngos`,
   `warmthos-volunteers`, `warmthos-relief-requests`, `warmthos-inventory`,
   `warmthos-inventory-history`, `warmthos-recommendations`,
   `warmthos-assignments`, `warmthos-audit-logs`, `warmthos-notifications`,
-  `warmthos-processed-events`); on-demand; encryption default; **backups /
-  PITR not enabled in baseline**; `force_destroy` on some S3
-  (not production-safe); KMS customer-managed keys remaining.
+  `warmthos-processed-events`); on-demand; SSE (AWS-managed) + **PITR
+  enabled** on all tables; TTL `expiresAt` on `warmthos-processed-events`;
+  `force_destroy` on some S3 (not production-safe); KMS customer-managed
+  keys remaining.
 - **S3** `warmthos-<env>-relief-attachments`, `-ngo-documents`,
-  `-delivery-proofs`, `-audit-reports`; private; `force_destroy`
-  baseline; CORS/production hardening remaining; S3 bucket policies;
-  SSE/KMS.
+  `-delivery-proofs`, `-audit-reports`; private; **public access blocked**;
+  SSE (AES256); versioning; CORS for the frontend origin; `force_destroy`
+  baseline; S3 bucket-policy/KMS hardening remaining.
 - **SQS:** `warmthos-ai-analysis-queue` + `warmthos-ai-analysis-dlq`;
   `warmthos-notifications-queue` + `warmthos-notifications-dlq`;
   `warmthos-workflow-events-queue` + `warmthos-workflow-dlq`;
@@ -120,17 +123,20 @@ names.)
 - `app-secrets.template.json` — `JWT_SECRET`, `INTERNAL_SERVICE_SECRET`,
   `COGNITO_CLIENT_SECRET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
   (only non-IAM; don't set on ECS Fargate).
-- `bedrock.template.json` — `BEDROCK_MODEL_ID`, `BEDROCK_GUARDRAIL_ID`
-  (optional; **not currently read**), `BEDROCK_GUARDRAIL_VERSION`
-  (optional; **not currently read**).
+- `bedrock.template.json` — `BEDROCK_MODEL_ID`, `BEDROCK_GUARDRAIL_ID`,
+  `BEDROCK_GUARDRAIL_VERSION` (AI agent applies guardrail id/version to
+  Bedrock calls when set).
 - `cognito.template.json` — `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`,
   `COGNITO_CLIENT_SECRET`, `COGNITO_ISSUER`, `VITE_*`, `VITE_AWS_REGION`.
 
 **Mapping:** `SECRETS_MANAGER_PREFIX`, e.g. `warmthos/<env>/app`,
-`warmthos/<env>/bedrock`, `warmthos/<env>/cognito`. ECS secrets would
-inject `secrets` in task definitions (currently baseline uses plain
-`environment` for `INTERNAL_SERVICE_SECRET`, `BEDROCK_MODEL_ID`, etc.;
-**production must move secrets to `secrets`**); LocalStack Secrets
+`warmthos/<env>/bedrock`, `warmthos/<env>/cognito`. Terraform creates the
+`warmthos/<env>/app` secret + version and injects
+`INTERNAL_SERVICE_SECRET` via the ECS task definition `secrets` block
+(`valueFrom = <secret arn>:INTERNAL_SERVICE_SECRET::`); non-secret values
+(`BEDROCK_MODEL_ID`, guardrail ids, etc.) stay in `environment`. The task
+execution role is granted `secretsmanager:GetSecretValue` on that secret.
+LocalStack Secrets
 Manager for local testing. CI uses GitHub `secrets.*`; frontend `VITE_*`
 are public build-time values, not server secrets. `.env.aws.example`;
 `.env`; `.gitignore`. **Never commit real keys**; `.env` currently
@@ -150,8 +156,9 @@ LocalStack `test`; AWS tasks use IAM role.
   propagation (`ENABLE_XRAY`, `x-amzn-trace-id`, `x-correlation-id`).
 - **CloudWatch metrics** ALB `HTTPCode_Target_5XX_Count`, `TargetResponseTime`;
   SQS `ApproximateNumberOfMessagesVisible`, `NumberOfMessagesSent`,
-  `NumberOfMessagesReceived`, `NumberOfMessagesDeleted`; Lambda/Pipes
-  `Invocations`/`Errors` when trigger added; DynamoDB `ThrottledRequests`;
+  `NumberOfMessagesReceived`, `NumberOfMessagesDeleted`; `workflow-runner`
+  ECS task metrics + Step Functions `ExecutionsStarted`/`ExecutionsFailed`;
+  DynamoDB `ThrottledRequests`;
   ECS `CPUUtilization`, `MemoryUtilization`; Bedrock `Invocations`,
   `InvocationLatency`, `InvocationClientErrors`, `InvocationServerErrors`,
   `Throttling` (verify account); SNS `NumberOfNotificationsFailed`;
@@ -160,7 +167,7 @@ LocalStack `test`; AWS tasks use IAM role.
   `e2e-test` `CHECK_DLQ=1`; `DLQ empty`; `checkPendingSla`;
   `checkLowInventory`; `checkExpiredAssignments`. **CloudWatch X-Ray
   remaining:** verify propagation; add traces for SQS/Step Functions/SNS
-  hop; sample rates; log retention; `PITR`; backup.
+  hop; sample rates; log retention; backup/restore drill.
 
 ## 6. CI/CD (`.github/workflows/`)
 
@@ -170,17 +177,19 @@ LocalStack `test`; AWS tasks use IAM role.
   `relief-core`, `admin-audit`, `notification`, `workflow-runner`,
   `ai-agent` (`pip install -r requirements.txt` + `pytest -q`); frontend
   `npm ci && npm run build` `VITE_AUTH_MODE=aws`.
-- **deploy:** AWS credentials; ECR login; build + push per service images
+- **terraform:** `hashicorp/setup-terraform@v3` (1.9.5); `terraform init
+  -backend=false` + `terraform validate` in `infra/terraform`. Deploy
+  `needs: [test, terraform]`. (No `plan`/`apply` in CI yet.)
+- **deploy:** AWS credentials; ECR login; build + push per service image
   `warmthos-gateway`, `warmthos-auth`, `warmthos-relief-core`,
-  `warmthos-ai-agent`, `warmthos-admin-audit`, `warmthos-notification`
-  (`:sha`, `:latest`); `aws ecs update-service --force-new-deployment`;
-  `aws ecs wait services-stable`. **Note:** `workflow-runner` image not
-  built/pushed/deployed in CI because AWS uses Step Functions; confirm
-  SQS→StepFunctions trigger separately. Frontend `npm run build`; `aws s3
-  sync --delete`; CloudFront invalidation `/*`. Frontend target in
-  comments says Amplify; implemented in workflow as S3 + CloudFront;
-  choose Amplify vs S3 + CloudFront per product. **Terraform apply** is
-  not run in `deploy.yml`; infra applied separately.
+  `warmthos-ai-agent`, `warmthos-admin-audit`, `warmthos-notification`,
+  `warmthos-workflow-runner` (`:sha`, `:latest`); `aws ecs
+  update-service --force-new-deployment` for each; `aws ecs wait
+  services-stable`. Frontend `npm run build`; `aws s3 sync --delete`;
+  CloudFront invalidation `/*`. Frontend target in comments says Amplify;
+  implemented in workflow as S3 + CloudFront; choose Amplify vs S3 +
+  CloudFront per product. **Terraform apply** is not run in `deploy.yml`;
+  infra applied separately.
 - **Required GitHub secrets:** `AWS_REGION`, `AWS_ACCOUNT_ID`,
   `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`, `ECS_CLUSTER`,
   `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`. **Vars:**
@@ -188,10 +197,10 @@ LocalStack `test`; AWS tasks use IAM role.
   `VITE_COGNITO_CLIENT_ID`, `VITE_AWS_REGION`. Secrets must not be
   printed.
 - **Remaining CI hardening:** SAST/DAST, container scans, Terraform
-  fmt/validate/plan, migration checks, canary, OIDC instead of long-lived
-  AWS keys, environment approvals, `npm audit`, SBOM, test coverage,
-  frontend tests, E2E in CI, Bedrock checks, DLQ checks, checkpoint
-  release.
+  fmt/plan (validate is present), migration checks, canary, OIDC instead of
+  long-lived AWS keys, environment approvals, `npm audit`, SBOM, test
+  coverage, frontend tests, E2E in CI, Bedrock checks, DLQ checks,
+  checkpoint release.
 
 ### `deployment_docker.yml` (optional VPS Docker Compose)
 - `workflow_dispatch`; rsync source excluding `.git`, `node_modules`,
@@ -203,5 +212,6 @@ LocalStack `test`; AWS tasks use IAM role.
 ## 7. Architecture diagrams + docs
 - `WarmthOS_AWS_Architecture (2).drawio` (root; source diagram); docs in
   `docs/`; `Readme.md`; `execute.md`. Keep diagrams in sync with
-  implemented vs. remaining state; don't mark unimplemented trigger as
-  wired. See [remaining-work.md](./remaining-work.md).
+  implemented vs. remaining state. The SQS→Step Functions trigger is now
+  wired (via `workflow-runner`), so diagrams should show it. See
+  [remaining-work.md](./remaining-work.md).

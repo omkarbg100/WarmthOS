@@ -1,6 +1,6 @@
 # Backend Microservices
 
-Six independently deployable backend services + one local-only workflow runner.
+Six independently deployable backend services + one workflow runner (local poller or AWS SQS→Step Functions bridge).
 No shared backend code layer; each service has its own `package.json`,
 `Dockerfile`, tests, configuration loading, and repositories. Frontend talks
 only to the **Gateway**.
@@ -151,10 +151,10 @@ Primary domain microservice.
   `ConditionalCheckFailedException` instead of overselling. `release` is
   called on `CANCELLED`, `fulfill` on `DELIVERED`. `reserve` result
   `INSUFFICIENT_STOCK`. History entries (`warmthos-inventory-history`)
-  record actions incl. `RESERVE`, `RELEASE`, `FULFILL`, `RESTOCK`. Note `inventoryService.upsert` currently **sets**
-  `availableQuantity` to the provided value (history `RESTOCK` records the
-  delta) rather than atomically incrementing it; `reservedQuantity` is
-  preserved.
+  record actions incl. `RESERVE`, `RELEASE`, `FULFILL`, `RESTOCK`.
+  `inventoryService.upsert` supports `mode: "ADD"` (increment available, for
+  restock) or `"SET"` (overwrite available), default `SET`; `reservedQuantity`
+  is preserved in both modes and history records the mode/quantity.
 - `recommendationRepository.js` — `warmthos-recommendations`;
   `putForRequest`, `listByRequest`, `listByNgoStatus`; per-NGO ranked entries
   with reasoning/distance; recommendation summary on request `aiRecommendation`.
@@ -308,15 +308,17 @@ serialization in `adminService` (`toCsv`, `csvCell`); `exportReport`.
   callback. **Reject:** audit `REQUEST_REJECTED`, notification
   `REQUEST_REJECTED`, workflow callback. **RBAC:** `ADMIN` or authorized
   `NGO` (request/NGO scope); `adminOnly = ADMIN | NGO`; `assertNgoScope`;
-  `assertNgoRecommendationScope`. Step Functions `SendTaskSuccess` on
-  `approve`, `SendTaskFailure` on `reject`, when `taskToken` present (`sfn`
-  client; `SQS` / `StepFunctions` in AWS; local no-op warn); `taskToken`
-  passthrough. (`SendTaskFailure` on approve-side validation failure is
-  not yet sent; see [remaining-work.md](./remaining-work.md).)
-- `overview` — `{ pending, assigned, delivered }` counts from Relief Core
-  (`PENDING_APPROVAL` / `ASSIGNED` / `DELIVERED`); upstream failures → 0.
-  (Richer KPIs listed in `execute.md` are
-  [remaining](remaining-work.md).) `checkPendingSla`
+  `assertNgoRecommendationScope`. With a `taskToken`, `approve` only sends
+  `SendTaskSuccess` (letting Step Functions `AssignResources` do the single
+  reserve+assign); without a token it calls relief `/internal/relief/approve`
+  inline. `reject` sends `SendTaskFailure` when a token is present. A
+  workflow-events consumer records tokens server-side and notifies admins.
+- `overview` — rich operations KPIs from Relief Core + Auth + audit:
+  request status counts (`pending`, `submitted`, `assigned`, `inTransit`,
+  `delivered`, `rejected`, `cancelled`, `total`), `pendingNgos`,
+  `verifiedNgos`, `lowStockThreshold`, `lowStockCount`, `lowStock`,
+  `inventoryTotals`, `regionalDeficits`, `recentRequests`, `recentActivity`.
+  `checkPendingSla`
   (`config.pendingRequestSlaMinutes`, env `PENDING_REQUEST_SLA_MINUTES`,
   default 15; `warmthos-pending-request-sla` schedule); audit
   `PENDING_REQUEST_SLA_CHECK`; notifications `PENDING_REQUEST_SLA`.
@@ -392,24 +394,31 @@ duplicate SQS deliveries safely ignored. `setPreferences` updates
 success; leaves for retry on failure. **Tests:** `tests/notification.test.js`.
 **Container:** `Dockerfile`.
 
-## 7. Workflow Runner (`backend/services/workflow-runner/`, Node.js, `:3006`, local only)
+## 7. Workflow Runner (`backend/services/workflow-runner/`, Node.js, `:3006`)
 
-Local in-process workflow orchestration for `APP_ENV=local`; in `APP_ENV=aws`
-it logs that Step Functions owns orchestration and does not poll.
+`WORKFLOW_TRIGGER_MODE` selects behavior:
+
+- `local` (default for `APP_ENV=local`): in-process poller that runs a lighter
+  workflow (AI analysis + recommendation).
+- `stepfunctions` (deployed on ECS in AWS): consumes
+  `warmthos-ai-analysis-queue` and calls `StartExecution` once per message
+  using the ASL input (`workflowInput`), then deletes the message.
+
+Details:
 
 - Polls `warmthos-ai-analysis-queue` (`ReceiveMessage`, `MaxNumberOfMessages`
   5, `WaitTimeSeconds` 1, `VisibilityTimeout` 60); `POLL_INTERVAL_MS`.
-- `processMessage`: `requestId` required; `POST /api/ai/analyze-request`;
-  `POST /internal/relief/recommendations`; delete on success; on error log +
-  leave for retry/DLQ; stats `{ processed, failed }`.
-- `GET /health`. In `docker-compose.aws.yml` `profiles: [local-only]`.
-- Separate `infra/scripts/sqs-to-stepfunctions.mjs` worker can instead start
-  AWS Step Functions executions from SQS for local parity (requires
-  `SQS_AI_ANALYSIS_QUEUE_URL`, `STEP_FUNCTIONS_RELIEF_ARN`,
+- `processMessage` (local): `requestId` required;
+  `POST /api/ai/analyze-request`; `POST /internal/relief/recommendations`;
+  delete on success; on error log + leave for retry/DLQ; stats
+  `{ processed, failed }`.
+- `StartExecution` (stepfunctions): execution name
+  `warmthos-<requestId>-<messageId>`; requires `STEP_FUNCTIONS_RELIEF_ARN`,
   `SQS_WORKFLOW_EVENTS_QUEUE_URL`, `SQS_NOTIFICATIONS_QUEUE_URL`,
   `INTERNAL_SERVICE_SECRET`, `STEP_FUNCTIONS_HTTP_CONNECTION_ARN`,
-  `RELIEF_SERVICE_URL`, `AI_SERVICE_URL`, `AWS_*`); execution name
-  `warmthos-<requestId>-<messageId>`; `workflowInput`. **Not wired into
-  Docker Compose / Terraform by default** (see
-  [remaining-work.md](./remaining-work.md)).
+  `RELIEF_SERVICE_URL`, `AI_SERVICE_URL`. Terraform grants the task role
+  `sqs:Receive/Delete/ChangeVisibility` + `states:StartExecution`.
+- `GET /health` reports mode. In `docker-compose.aws.yml` the local runner
+  container stays disabled (`profiles: [local-only]`); ECS runs the bridge.
+- `infra/scripts/sqs-to-stepfunctions.mjs` remains the standalone reference.
 - **Tests:** `tests/`. **Container:** `Dockerfile`.

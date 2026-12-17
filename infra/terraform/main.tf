@@ -229,7 +229,7 @@ resource "aws_cognito_user_pool" "this" {
   mfa_configuration   = "OFF"
 
   schema {
-    name                = "role"
+    name                = "custom:role"
     attribute_data_type = "String"
     mutable             = true
     required            = false

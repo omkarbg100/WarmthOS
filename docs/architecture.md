@@ -36,7 +36,8 @@ Repository entry points: `docker-compose.yml` (local full stack),
    docker-compose port mapping locally. Gateway `:3000` is the single API
    entry point at `/api`.
 4. **Application layer.** Six standalone Node.js services + Python AI service +
-   local-only Workflow Runner on ECS Fargate (AWS) or Docker (local).
+   Workflow Runner on ECS Fargate (AWS) or Docker (local). In AWS the runner
+   is the SQS→Step Functions bridge.
 5. **AI & workflow layer.** Strands Agents SDK, Amazon Bedrock, SQS, Step
    Functions, EventBridge; human approval; backend re-validation.
 6. **Data layer.** DynamoDB, S3, Redis, SQS, Secrets Manager.
@@ -57,7 +58,7 @@ backend/
     ai-agent/           AI Agent Service (Python FastAPI + Strands, :3003)
     admin-audit/        Admin / Audit Service (Node.js, :3004)
     notification/       Notification Service (Node.js, :3005)
-    workflow-runner/    Local workflow runner (Node.js, :3006, local only)
+    workflow-runner/    Workflow runner (Node.js, :3006; local poller or SQS→Step Functions bridge)
 frontend/               React + Tailwind SPA (:5173, nginx :80 in Docker)
 infra/                  LocalStack, Step Functions, EventBridge, IAM,
                         monitoring, secrets templates, Terraform, scripts
@@ -100,8 +101,7 @@ Browser (React)
    - `CheckInventory`
    - `HumanApproval` (`.waitForTaskToken`; local runner keeps request in
      `PENDING_APPROVAL`)
-   - `AssignResources`
-   - `SendNotification`
+   - `AssignResources` (single source of reserve+assign+approve notification)
    - `NotifyFailure` on any caught error
 5. **AI analysis.** AI Agent reads request, regional inventory, eligible
    verified NGOs (within coverage radius + category + distance), available
@@ -120,15 +120,16 @@ Browser (React)
      `vol_<userId>` aliases)
 7. **Approval.** Admin (or authorized NGO scope) `POST
    /api/admin/recommendations/:requestId/approve` with `ngoId`, `volunteerId`;
-   optional `taskToken`. Admin service re-calls Relief Core `/internal/relief/approve`
-   which re-runs validation and **atomically reserves inventory**
-   (conditional DynamoDB update `availableQuantity >= :qty`, history entry,
-   reservation released on cancel / fulfilled on delivery); `Assignment` created;
-   `SendTaskSuccess` / `SendTaskFailure` Step Functions callback when a task
-   token is present; immutable audit record; notification events. Rejection
-   marks request `REJECTED` with reason + audit + notification (+
-   `SendTaskFailure` / `SendTaskSuccess` rejection callback per
-   `adminService`).
+   optional `taskToken` (recorded server-side by the admin-audit
+   workflow-events consumer). When a task token is present, Admin only calls
+   `SendTaskSuccess`, and Step Functions `AssignResources` performs the single
+   Relief Core `/internal/relief/approve` (re-validation + **atomic inventory
+   reserve** via conditional DynamoDB update `availableQuantity >= :qty`,
+   history entry, reservation released on cancel / fulfilled on delivery,
+   `Assignment` created, approval notification). Without a token
+   (local/direct), Admin calls relief approve inline. Immutable audit record
+   written. Rejection marks request `REJECTED` with reason + audit +
+   notification + `SendTaskFailure` when a token is present.
 8. **Fulfillment.** Volunteer picks up assigned work; assignment lifecycle
    `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`; delivery proof photo
    uploaded to S3 via presigned proof URL; on `DELIVERED` inventory reservation
@@ -138,7 +139,8 @@ Browser (React)
    check (`warmthos-pending-request-sla`, 15 min); expired / unclaimed
    assignment escalation (`warmthos-expired-assignment-check`, 30 min);
    regional low-stock check (`warmthos-low-inventory-check`, 6 h). All write
-   audit + notification events.
+   audit + notification events, with windowed `eventId`s so runs within a
+   window dedupe while later windows re-alert.
 
 ## 5. Communication patterns
 
@@ -231,8 +233,8 @@ NGO verification: `PENDING | VERIFIED | REJECTED`.
   backend validation is authoritative; grounded deterministic fallback;
   human approval; calibrated `priorityScore`; no silent hallucination.
 - **Remaining reliability gaps:** see [remaining-work.md](./remaining-work.md)
-  (notably AWS SQS→Step Functions trigger not wired in Terraform, ElastiCache
-  not provisioned in baseline Terraform, frontend bundle chunk size warning).
+  (notably ElastiCache not provisioned in baseline Terraform, HTTPS/ACM +
+  CloudFront/Amplify pending, real-AWS end-to-end verification).
 
 ## 9. Deployment
 
@@ -249,8 +251,9 @@ GitHub → tests → Docker build → Amazon ECR → ECS Fargate rolling deploy
 ```
 
 ECS services provisioned by Terraform: `gateway`, `auth`, `relief-core`,
-`ai-agent`, `admin-audit`, `notification`. `workflow-runner` is local-only;
-AWS orchestration relies on Step Functions. Environment variables are injected
+`ai-agent`, `admin-audit`, `notification`, `workflow-runner` (the latter in
+`WORKFLOW_TRIGGER_MODE=stepfunctions` as the SQS→Step Functions bridge).
+Environment variables are injected
 by Terraform / Compose; secrets must come from Secrets Manager / repository
 secrets, not committed files. `docker-compose.aws.yml` runs the same containers
 against real AWS with LocalStack + local Redis disabled.

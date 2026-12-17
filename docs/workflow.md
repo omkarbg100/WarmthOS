@@ -8,9 +8,13 @@
   approval stays in Admin/Audit; requests wait in `PENDING_APPROVAL`; local
   E2E verifies the full lifecycle. Docker Compose runs `workflow-runner`;
   `docker-compose.aws.yml` disables it (`profiles: [local-only]`).
-- **AWS (`APP_ENV=aws`):** **AWS Step Functions** state machine
+- **AWS (`APP_ENV=aws`):** the `workflow-runner` ECS service runs in
+  `WORKFLOW_TRIGGER_MODE=stepfunctions` and starts one **AWS Step Functions**
+  execution per `warmthos-ai-analysis-queue` message
   (`infra/step-functions/relief-workflow.asl.json`, Terraform
-  `aws_sfn_state_machine.relief`, `STEP_FUNCTIONS_RELIEF_ARN`); human
+  `aws_sfn_state_machine.relief`, `STEP_FUNCTIONS_RELIEF_ARN`). (In
+  `docker-compose.aws.yml` the local runner container stays disabled; ECS
+  runs the bridge.) Human
   approval uses `.waitForTaskToken`; **EventBridge** scheduled checks;
   SQS + DLQ. `workflow-runner` logs and exits polling in AWS mode.
 
@@ -27,25 +31,30 @@ POST /api/relief/requests
 
 What picks up `warmthos-ai-analysis-queue`?
 
-- **Local:** Workflow Runner `pollOnce`.
-- **AWS:** **Remaining gap** — Terraform does not yet attach a
-  SQS→StepFunctions trigger (no Lambda event source mapping / EventBridge
-  Pipes; `STEP_FUNCTIONS_RELIEF_ARN` is passed to relief-core but unused
-  there). A standalone worker **`infra/scripts/sqs-to-stepfunctions.mjs`**
-  implements it and can be run (LocalStack testing needs Step Functions
-  support + `aws_cloudwatch_event_connection.internal`); checklist `execute.md`
-  Step 8 says local/LocalStack parity. Until wired, run the worker manually
-  or have an external piper call `StartExecution`. See
-  [remaining-work.md](./remaining-work.md).
+- **Local:** Workflow Runner `pollOnce` (in-process AI analysis +
+  recommendation; no Step Functions).
+- **AWS:** the **`workflow-runner` ECS service** runs with
+  `WORKFLOW_TRIGGER_MODE=stepfunctions`. It consumes the queue and calls
+  `StartExecution` once per message with the ASL input
+  (`requestId`, `reliefBaseUrl`, `aiBaseUrl`, `workflowEventsQueueUrl`,
+  `notificationsQueueUrl`, `internalSecret`, `connectionArn`, `triggeredBy`).
+  Terraform grants the task role `sqs:Receive/Delete/ChangeVisibility` +
+  `states:StartExecution`; CI builds and force-deploys the image.
+  `infra/scripts/sqs-to-stepfunctions.mjs` remains the standalone reference
+  implementation for LocalStack/manual use.
 
 ## 3. Step Functions state machine (`relief-workflow.asl.json`)
 
 ```text
 ValidateRequest → AIAnalysis → CheckInventory → HumanApproval
-                → AssignResources → SendNotification → END
+                → AssignResources → END
                 (any Catch on ValidateRequest / AIAnalysis / CheckInventory /
                  HumanApproval / AssignResources → NotifyFailure → END)
 ```
+
+> There is deliberately **no separate `SendNotification` state**:
+> `approvalService.approve` (invoked by `AssignResources`) is the single
+> source of the `REQUEST_APPROVED` notification, so it is not duplicated.
 
 ### `ValidateRequest`
 `POST $.reliefBaseUrl/internal/relief/validate-request`
@@ -84,43 +93,36 @@ rejects `422` / `SendTaskFailure`. Retries 2 / 3 s. `Recommendation`
   { "type": "HUMAN_APPROVAL_REQUIRED", "requestId": "req_…",
     "taskToken": "…", "recommendation": {…}, "inventory": {…} }
   ```
-- `ResultPath=$.approval`; paused until a human calls Admin/Audit
-  `POST /api/admin/recommendations/:requestId/approve` or `.../reject`
-  with `taskToken`. **Approve:** Admin runs relief `/internal/relief/approve`
-  **and** `SendTaskSuccess(taskToken, { requestId, approved:true, ngoId,
-  volunteerId })`. **Reject:** `SendTaskFailure(taskToken, { error:
-  "Rejected", cause })`. On `SendTaskSuccess`, `$.approval` = output JSON.
-- **No timeout** configured in ASL; stale paused executions need manual
-  cleanup (see remaining); EventBridge `warmthos-pending-request-sla`
-  alerts admins.
+- **admin-audit consumes that queue** (`lib/workflowConsumer.js`): it records
+  the task token server-side (`POST /internal/relief/requests/:id/task-token`)
+  and sends a `HUMAN_APPROVAL_REQUIRED` notification to admins. Admins never
+  handle the raw token.
+- `TimeoutSeconds=86400`, `HeartbeatSeconds=21600`; on timeout/failure the
+  state `Catch`es to `NotifyFailure`. EventBridge
+  `warmthos-pending-request-sla` still alerts admins about aging requests.
+- **Approve (with token):** Admin `approve` resolves the stored token (or the
+  one supplied) and only calls
+  `SendTaskSuccess(taskToken, { requestId, approved:true, ngoId,
+  volunteerId, volunteerName })`. It does **not** call relief approve — so
+  inventory is not reserved twice. On callback error it sends
+  `SendTaskFailure`.
+- **Approve (no token):** direct/local path calls relief
+  `/internal/relief/approve` inline (validation + reserve + assign + notify).
+- **Reject:** calls relief `/internal/relief/reject`, then
+  `SendTaskFailure(taskToken, { error: "Rejected", cause })` when a token is
+  present. On `SendTaskSuccess`, `$.approval` = the output JSON.
 - **Who can approve:** Admin or authorized NGO; `assertNgoScope`;
-  `assertNgoRecommendationScope`; re-validation + atomic reserve inside
-  Relief `approvalService.approve`, which would run **again** on
-  `AssignResources` in Step Functions — in AWS, `HumanApproval` callback
-  approval path calls relief approve itself, and `AssignResources` would
-  re-run it. Local flow approves via Admin independently of Step Functions.
-  (Track as hardening; verify before enabling AWS Step Functions
-  end-to-end.)
+  `assertNgoRecommendationScope`.
 
 ### `AssignResources`
 `POST $.reliefBaseUrl/internal/relief/approve`
 `{ requestId, ngoId: $.approval.ngoId, volunteerId: $.approval.volunteerId,
-volunteerName?, actorId: "step-functions" }`. Full matching validation +
-inventory `reserve` + `assignmentService.create`. `409 INSUFFICIENT_STOCK`
-/ `422 VALIDATION_FAILED` → `Catch → NotifyFailure`. Retries 2 / 2 s.
-**Inventory is only reserved here in Step Functions mode if not already
-reserved by Admin `SendTaskSuccess` handler** (see note above; verify
-exactly-once reservation before AWS production use).
-
-### `SendNotification`
-SQS `warmthos-notifications-queue` `{ event: "REQUEST_APPROVED",
-requestId, message }`. (Relief `approvalService.approve` also publishes
-`REQUEST_APPROVED`.) `SendNotification` in Step Functions **may duplicate**
-approval notifications; **idempotency in Notification service** is keyed
-on `event:requestId:recipientId`, but recipients/keys differ between the
-two sends (`recipientId=citizenId` vs `recipientId` omitted →
-`'broadcast'`, and `eventId` precedence), so duplicates are possible.
-Hardening tracked.
+volunteerName?, actorId: "step-functions" }`. This is the **single source of
+truth** in AWS mode: full matching validation + inventory `reserve` +
+`assignmentService.create` + `REQUEST_APPROVED` notification.
+`409 INSUFFICIENT_STOCK` / `422 VALIDATION_FAILED` → `Catch → NotifyFailure`.
+Retries 2 / 2 s. Exactly-once reservation relies on the admin token path
+above only sending `SendTaskSuccess`.
 
 ### `NotifyFailure`
 SQS notifications `{ event: "WORKFLOW_FAILED", requestId, message }`.
@@ -145,15 +147,19 @@ pollOnce():
 - `recommendationService.apply` sets `PENDING_APPROVAL`, stores
   recommendation + per-NGO ranked entries, publishes
   `AI_ANALYSIS_COMPLETED`, `NGO_RECOMMENDATION`.
-- **Steps not run locally by Workflow Runner:** `ValidateRequest`,
-  `CheckInventory`, `HumanApproval` `waitForTaskToken`, `AssignResources`
-  `SendNotification`, `NotifyFailure`, EventBridge (can be invoked
-  manually). Human approval via Admin routes independently re-validates.
+- **`WORKFLOW_TRIGGER_MODE=stepfunctions`:** the same runner instead starts
+  one Step Functions execution per message (`StartExecution`) and deletes the
+  message. This is how `workflow-runner` runs on ECS in AWS.
+- **Steps not run locally by Workflow Runner (local mode):** `ValidateRequest`,
+  `CheckInventory`, `HumanApproval` `waitForTaskToken`, `AssignResources`,
+  `NotifyFailure`, EventBridge (can be invoked manually). Human approval via
+  Admin routes independently re-validates.
 - **`infra/scripts/sqs-to-stepfunctions.mjs`:** receive `requestId`;
   `StartExecution(stateMachineArn, name, input)`; `DeleteMessage`. Input
   includes `reliefBaseUrl`, `aiBaseUrl`, `workflowEventsQueueUrl`,
   `notificationsQueueUrl`, `internalSecret`, `connectionArn`, `triggeredBy`.
-- `POLL_INTERVAL_MS`; start/stop; `stats`. `GET /health`.
+- `POLL_INTERVAL_MS`; start/stop; `stats`. `GET /health` reports
+  `local-poller` vs `stepfunctions-trigger`.
 
 ## 5. EventBridge scheduled checks
 
@@ -167,29 +173,24 @@ EventBridge rules are not auto-loaded** by `infra/localstack/init-aws.sh`.
 | Rule | Schedule | Target | Effect |
 |---|---|---|---|
 | `warmthos-pending-request-sla` | `rate(15 minutes)` | Admin `/internal/admin/checks/pending-sla` | Requests `PENDING_APPROVAL` older than `PENDING_REQUEST_SLA_MINUTES` (15); `PENDING_REQUEST_SLA` notifications to `admins`; `PENDING_REQUEST_SLA_CHECK` audit; returns `{checked,breached,slaMinutes,requests}`. |
-| `warmthos-expired-assignment-check` | `rate(30 minutes)` | Relief `/internal/relief/checks/expired-assignments` | `ASSIGNED` assignments older than `UNCLAIMED_ASSIGNMENT_MINUTES` (30); `EXPIRED_ASSIGNMENT` to `admins`; returns `{checked,escalated,maxAgeMinutes,assignments}`. No auto-cancel. |
+| `warmthos-expired-assignment-check` | `rate(30 minutes)` | Relief `/internal/relief/checks/expired-assignments` | Assignments in `ASSIGNED`, `PICKED_UP`, or `IN_TRANSIT` older than `UNCLAIMED_ASSIGNMENT_MINUTES`; `EXPIRED_ASSIGNMENT` to `admins`; returns `{checked,escalated,maxAgeMinutes,assignments}`. No auto-cancel. |
 | `warmthos-low-inventory-check` | `rate(6 hours)` | Relief `/internal/relief/checks/low-inventory` | `availableQuantity <= LOW_INVENTORY_THRESHOLD` (5); `LOW_INVENTORY` notifications; returns `{checked,alerts,threshold,items}`. |
 
-**Scheduled-check idempotency (honest state).** `warmthos-processed-events`
-deduplicates per `eventId`, but callers don't set `eventId`; derivation
-falls back as shown in [data-model.md](./data-model.md#4-sqs-topology).
-Consequences in current code:
+**Scheduled-check idempotency (windowed).** Each scheduled check derives an
+`eventId` that includes a time-window bucket, so repeat runs within the same
+window are deduplicated while later windows can re-alert:
 
-- `PENDING_REQUEST_SLA`: `eventId = PENDING_REQUEST_SLA:<requestId>:admins`
-  → first escalation claims; **repeat runs while still pending are
-  suppressed permanently** (no expiry on processed events; no re-alert
-  cadence). Locally verified only for presence, not repeat cadence.
-- `EXPIRED_ASSIGNMENT`: `eventId = EXPIRED_ASSIGNMENT:<requestId>:admins`
-  → first escalation per request claims; repeat checks suppressed.
-- `LOW_INVENTORY`: no `requestId` / `eventId`; falls back to per-publish
-  SQS `messageId` → **no cross-run dedup**; repeated scheduled runs can
-  re-notify for the same still-low item.
-- Audit `PENDING_REQUEST_SLA_CHECK` is appended per run (not idempotent);
-  `checked` / `breached` counts reflect current scan.
+- `PENDING_REQUEST_SLA:<requestId>:<windowBucket>` — window
+  `PENDING_REQUEST_SLA_ALERT_WINDOW_MINUTES` (default 60).
+- `EXPIRED_ASSIGNMENT:<assignmentId>:<windowBucket>` — window
+  `EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES` (default 60).
+- `LOW_INVENTORY:<ngoId>:<category>:<windowBucket>` — window
+  `LOW_INVENTORY_ALERT_WINDOW_MINUTES` (default 360).
 
-Correcting re-alert cadence + explicit `eventId` (e.g.
-`PENDING_REQUEST_SLA:<requestId>:<breachCount>` / `eventId` per item per
-scheduled window) is [remaining work](./remaining-work.md).
+`warmthos-processed-events` items carry an `expiresAt` epoch (TTL
+`PROCESSED_EVENT_TTL_SEC`, default 7 days) and the table has DynamoDB TTL
+enabled. Audit `PENDING_REQUEST_SLA_CHECK` is still appended per run (so you
+can see each scan), while notifications remain windowed/deduplicated.
 
 ## 6. Request + assignment state machines
 
@@ -207,13 +208,15 @@ DELIVERED`; `REJECTED`, `CANCELLED`. `recommendationService.apply`
 
 - SQS at-least-once; **Notification `warmthos-processed-events`
   idempotency**; **inventory conditional reservation**; `auditId`
-  `attribute_not_exists`; request-level `assignmentId`. Step Functions
-  retries may re-invoke `AssignResources` after partial success; verify
-  exactly-once in AWS mode (see remaining). SQS DLQs; Step Functions
-  `Retry`/`Catch`; `NotifyFailure`; CloudWatch alarms; `CHECK_DLQ`.
-- `adminService.approve` `422 VALIDATION_FAILED` → in AWS `Catch →
-  NotifyFailure`, not `SendTaskFailure`, on Admin path; `SendTaskFailure`
-  sent only on `reject` currently; hardening listed.
+  `attribute_not_exists`; request-level `assignmentId`. Exactly-once approval:
+  the admin token path only sends `SendTaskSuccess`, so `AssignResources`
+  reserves once; `AssignResources` `Retry` after a partial success is the one
+  remaining at-least-once window to watch on real AWS. SQS DLQs; Step
+  Functions `Retry`/`Catch`; `NotifyFailure`; CloudWatch alarms; `CHECK_DLQ`.
+- `adminService.approve` with a token sends `SendTaskFailure` if the
+  `SendTaskSuccess` callback itself fails, and propagates relief
+  `422 VALIDATION_FAILED` details to the caller; `reject` sends
+  `SendTaskFailure` when a token is present.
 - Human can `reject` any `PENDING_APPROVAL`; reject publishes
   `REQUEST_REJECTED`; releases nothing because no reservation yet;
   cancels assignment separately if `assignmentId` created (use

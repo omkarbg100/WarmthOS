@@ -128,10 +128,10 @@ is local-JWT LocalStack.
 - Pending NGOs; `pendingRecommendations`; NGO scope filter
 - **Approve** re-validate + reserve + assign; `matching`; `inventory`;
   `assignment`; `422`; `INSUFFICIENT_STOCK`; audit `REQUEST_APPROVED`;
-  notify `REQUEST_APPROVED`; `actorId`; `taskToken` **`SendTaskSuccess`**
-  (+ output `requestId`, `approved`, `ngoId`, `volunteerId`); test title
-  `SendTaskSuccess / SendTaskFailure callbacks are emitted when task
-  token is present`
+  notify `REQUEST_APPROVED`; `actorId`; with `taskToken` **`SendTaskSuccess`
+  only** (+ output `requestId`, `approved`, `ngoId`, `volunteerId`) and no
+  inline relief approve (exactly-once); server-stored token resolution;
+  `422 VALIDATION_FAILED` `details` propagation
 - **Reject** `REQUEST_REJECTED`; `reason`; audit; notify; **`SendTaskFailure`**
   (`error="Rejected"`, `cause`); request `REJECTED`
 - **Audit immutability** `auditRepo.log` `attribute_not_exists`; append
@@ -141,7 +141,8 @@ is local-JWT LocalStack.
   quoting; nested JSON; union columns
 - **Scheduled** `checkPendingSla` `PENDING_REQUEST_SLA`; `PENDING_REQUEST_SLA_CHECK`;
   `slaMinutes`; `checked`; `breached`
-- `overview` `pending`/`assigned`/`delivered`
+- `overview` rich KPIs (status counts, `pendingNgos`, `verifiedNgos`,
+  `lowStockCount`, `inventoryTotals`, `regionalDeficits`, `recent*`)
 
 ### Notification (`tests/notification.test.js` +
 `tests/notificationRepository.test.js`)

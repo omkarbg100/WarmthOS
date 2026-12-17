@@ -26,6 +26,28 @@ Fixes committed this session:
   ordering found by code audit; presigned S3 uploads now verified E2E incl.
   NGO doc + request photo + proof + audit export.)*
 - - `docs/` created; root `Readme.md` docs links; **docs accuracy** edits.
+- `405f2b4` **fix(workflow,admin,relief): exactly-once human approval,
+  idempotent scheduled checks, rich KPIs** — Admin approve with a `taskToken`
+  now only sends `SendTaskSuccess` (no duplicate reserve); task tokens are
+  recorded server-side via a relief internal endpoint + a workflow-events
+  consumer in admin-audit; `SendTaskFailure` on failure; validation `details`
+  propagate; `HumanApproval` timeout/heartbeat; duplicate `SendNotification`
+  removed; windowed scheduled-check `eventId`s + processed-event TTL; inventory
+  `SET`/`ADD`; rich `overview`; audit filters + `byEntity`; expired assignments
+  cover `PICKED_UP`/`IN_TRANSIT`.
+- `8340e07` **feat(aws): workflow-runner SQS→Step Functions bridge + hardening**
+  — `WORKFLOW_TRIGGER_MODE=stepfunctions` StartExecution poller; workflow-runner
+  IAM + ECS + CI deploy; admin-audit consumes workflow-events; Secrets Manager
+  secret + ECS `secrets:` injection; S3 public-access-block/SSE/versioning/CORS;
+  DynamoDB SSE+PITR + processed-events TTL; scoped Bedrock/callback IAM.
+- `651874a` **feat(ai): Bedrock guardrails, timeouts, sanitized untrusted input**
+  — guardrail id/version, boto3 timeouts/retries, token-usage logging,
+  control-char/truncation sanitization + tool-output clipping, prompt-injection
+  clauses, and tests.
+- `54681ca` **feat(frontend): backend KPIs, audit filters, restock mode,
+  approval details** — rich dashboard, server-side audit filters, inventory
+  ADD/SET, approval from AI candidates + validation details, assignment cancel,
+  Vite manualChunks.
 
 ---
 
@@ -95,9 +117,9 @@ Fixes committed this session:
   + Haversine; `region`; `assistanceType`; `quantity`; `urgency`;
   `description`; `latitude`/`longitude`; `citizen*`. **DONE + E2E.**
 - **Inventory:** per `ngoId`+`category`; `availableQuantity`;
-  `reservedQuantity`; `region`; `upsert` (sets available, preserves
-  reserved; `RESTOCK`; verify whether restock should **add** vs **set**;
-  checklist says "upsert/restock"); `reserve`, `release`, `fulfill`;
+  `reservedQuantity`; `region`; `upsert` with `mode: ADD|SET` (default
+  SET; ADD increments; preserves reserved; `RESTOCK`); `reserve`, `release`,
+  `fulfill`;
   atomic stock; `inventory history`; `regionalSummary`; Redis cache +
   invalidation; `checkLowInventory`. **DONE + tested. Remaining:**
   `regionalSummary` shape vs checklist; per-region `GET
@@ -219,15 +241,13 @@ Fixes committed this session:
   exactly which NGO roles can approve which NGOs in production; `ADMIN`
   creation; org scoping; `ngoIds`; `tenant`; `audit` read for NGO;
   `adminOnly` naming.
-- **`overview` KPIs: INCOMPLETE.** Returns `{ pending, assigned, delivered
-  }` only. Checklist wants pending NGO verification, pending AI review,
-  operations KPIs, regional deficits, low-stock, verified NGOs, inventory,
-  SLA, recent activity. Frontend partially adds regional + reserved
-  client-side. **Implement backend `overview`.**
-- **Remaining:** `SendTaskFailure` on `approve` validation error when
-  `taskToken`; Step Functions `AssignResources` interaction (see Step 8);
-  `SendTaskSuccess` output matching ASL; `taskToken` expiry; `SQS`
-  callback fallback; notification + audit `correlationId`; `approval`
+- **`overview` KPIs: DONE.** Backend returns rich operations KPIs: request
+  status counts, `pendingNgos`, `verifiedNgos`, `lowStockThreshold`,
+  `lowStockCount`, `lowStock`, `inventoryTotals`, `regionalDeficits`,
+  `recentRequests`, `recentActivity`. Frontend dashboard consumes them.
+- **Remaining:** verify `SendTaskSuccess` output matches ASL on real Step
+  Functions; `taskToken` expiry handling; `SQS` callback fallback;
+  notification + audit `correlationId`; `approval`
   `volunteerName`; `rejectSchema` `reason`; `rejectedAt`,`rejectedBy`;
   `PENDING_REQUEST_SLA` repeat-alert policy.
 - **Container + tests** `Dockerfile`, `adminAudit.test.js`. **DONE.**
@@ -263,89 +283,60 @@ Fixes committed this session:
   `notificationRepository.test.js`. **Remaining:** `GET /` path;
   `preference` per event; `event` taxonomy; `readAt`; `archive`;
   `PENDING` retry poison; `DLQ` replay; `notification` `title` from body.
-- **Scheduled-check idempotency inconsistencies:** `PENDING_REQUEST_SLA`
-  eventId permanently claimed per `requestId`; `EXPIRED_ASSIGNMENT`
-  permanently claimed per `requestId`; `LOW_INVENTORY` no `requestId` /
-  `eventId` so relies on SQS `messageId`, repeats every run; processed
-  events never expire; `PENDING_REQUEST_SLA_CHECK` audit always appended.
-  **Set explicit `eventId` per window + re-alert policy.**
+- **Scheduled-check idempotency: RESOLVED.** Windowed `eventId`s
+  (`PENDING_REQUEST_SLA:<requestId>:<window>`,
+  `EXPIRED_ASSIGNMENT:<assignmentId>:<window>`,
+  `LOW_INVENTORY:<ngoId>:<category>:<window>`) dedupe within a window and
+  re-alert in the next; processed events carry `expiresAt` TTL.
+  `PENDING_REQUEST_SLA_CHECK` audit still appended per run by design.
 - **Docs:** checklist `in_app`; actual `inApp`. Corrected.
 
 ## Step 8 — Workflow Orchestration
 - **Step Functions ASL:** `ValidateRequest`, `AIAnalysis`, `CheckInventory`,
-  `HumanApproval.waitForTaskToken`, `AssignResources`, `SendNotification`,
+  `HumanApproval.waitForTaskToken` (timeout + heartbeat), `AssignResources`,
   `NotifyFailure`; `Retry` + `Catch`; `ResultPath`; internal secret;
-  `connectionArn`. **DONE as definition.** **Verified** locally E2E via
-  Workflow Runner, **not** real Step Functions execution.
-- **SQS→StepFunctions trigger GAP.** `infra/scripts/sqs-to-stepfunctions
-  .mjs` worker exists; relief-core publishes `warmthos-ai-analysis-queue`;
-  `STEP_FUNCTIONS_RELIEF_ARN`, `STEP_FUNCTIONS_HTTP_CONNECTION_ARN`;
-  LocalStack `SERVICES` includes `stepfunctions`. But **nothing starts
-  executions automatically in `APP_ENV=aws`**: no EventBridge Pipes, no
-  Lambda event source mapping, no ECS `workflow-runner` AWS bridge;
-  `workflow-runner` disabled in AWS; CI doesn't deploy it; Terraform
-  doesn't create trigger; **`workflow-runner` in local uses its own AI+
-  recommendations flow, not Step Functions.** Local checklist says
-  "local/LocalStack parity"; **test script exists, trigger not wired.**
-  **Remaining:** add `aws_pipes_pipe` (SQS→Step Functions) or Lambda
-  trigger or run `sqs-to-stepfunctions` as a deployed worker; create
-  LocalStack `warmthos-relief-workflow` + `aws_cloudwatch_event_
-  connection.internal`; wire `docker-compose.aws` local test; test.
+  `connectionArn`. **DONE.** Verified locally E2E via Workflow Runner; real
+  Step Functions execution still **unverified** (needs AWS).
+- **SQS→Step Functions trigger: DONE.** `workflow-runner` is deployed on ECS
+  in `WORKFLOW_TRIGGER_MODE=stepfunctions`; it consumes
+  `warmthos-ai-analysis-queue` and calls `StartExecution` per message.
+  Terraform task role + IAM (`workflow-runner.json`), ECS service, and CI
+  build/deploy are wired. `infra/scripts/sqs-to-stepfunctions.mjs` remains a
+  standalone reference. **Remaining:** verify on real AWS that executions
+  start; optionally add LocalStack Step Functions/EventBridge auto-bootstrap
+  for local parity.
 - **Local Workflow Runner:** consumes AI queue; calls AI + relief
-  recommendations; human approval separate. **Verified.** **Remaining:**
-  `ValidateRequest`/`CheckInventory`/`AssignResources`/`SendNotification`
-  not run in local runner; scheduled checks manual.
-- **Workflow correctness issues to verify in AWS Step Functions mode:**
-  - `ValidateRequest` requires request status `SUBMITTED`, but
-    `CheckInventory`→`recommendationService.apply` sets `PENDING_APPROVAL`;
-    ordering `ValidateRequest` first ok, but `ValidateRequest` `valid`
-    output isn't used to gate; verify ASL `Choice`.
-  - **Double approval / double inventory reservation:** Admin `approve`
-    with `taskToken` **itself** calls relief `/internal/relief/approve`
-    (which reserves + creates assignment + publishes `REQUEST_APPROVED`)
-    and sends `SendTaskSuccess`; Step Functions `HumanApproval` then
-    continues to `AssignResources`, which calls `/internal/relief/approve`
-    **again**. Unless Admin should only `SendTaskSuccess` (not call relief
-    approve) when `taskToken` is present, inventory could reserve twice;
-    second call would likely `422` insufficient or re-validate
-    `PENDING_APPROVAL` `request_eligible`, but assignment created; verify
-    intended `waitForTaskToken` contract. **Critical verify + test on
-    real Step Functions.** Checklist says Admin "calls relief re-validate
-    + reserve + create + SendTaskSuccess"; Step Functions `AssignResources`
-    also assigns; checklist Step Functions says `HumanApproval →
-    AssignResources`. Resolve whether Admin approval with `taskToken`
-    should send output only. 
-  - **Duplicate `REQUEST_APPROVED`,`SendNotification`.** ApprovalService
-    publishes `REQUEST_APPROVED`; Step Functions `SendNotification`
-    sends `REQUEST_APPROVED`; notification `eventId` keys differ;
-    verify.
-  - `SendTaskFailure` on `reject`, not approve-failure.
-  - `HumanApproval` no timeout; `Catch` on `SendTaskFailure` →
-    `NotifyFailure`; `SendTaskSuccess` output `approval.ngoId`,
-    `approval.volunteerId`, `approval.volunteerName`.
-  - `StepFunctions` `CheckInventory` `recommendation` wrapping
-    `Body`/`body`/`ResponseBody`; verify `arn:aws:states:::http:invoke`
-    result shape.
-  - `Recommendation` `assistanceType` / `urgency` enums must match.
+  recommendations; human approval separate. **Verified.** Local runner
+  intentionally does not run the full ASL states; scheduled checks are manual.
+- **Workflow correctness — RESOLVED in code:**
+  - Exactly-once approval: Admin `approve` with `taskToken` only sends
+    `SendTaskSuccess`; `AssignResources` is the single reserve+assign+notify.
+    Token recorded server-side (relief endpoint + admin-audit workflow-events
+    consumer). Without a token, admin calls relief approve inline.
+  - Duplicate `SendNotification` removed; `approvalService` is the single
+    `REQUEST_APPROVED` publisher.
+  - `SendTaskFailure` sent on approve-callback failure and on reject when a
+    token is present; validation `details` propagate to callers.
+  - `HumanApproval` has `TimeoutSeconds`/`HeartbeatSeconds` + `Catch`.
+  - **Still verify on real AWS:** `ValidateRequest` status vs
+    `recommendationService.apply` ordering; HTTP-invoke result wrapping for
+    `CheckInventory`; `Recommendation` enum parity; `AssignResources` `Retry`
+    after partial success (single remaining at-least-once window).
 - **EventBridge scheduled checks:** `warmthos-pending-request-sla` 15m;
   `warmthos-expired-assignment-check` 30m; `warmthos-low-inventory-check`
-  6h. `PENDING_REQUEST_SLA`, `EXPIRED_ASSIGNMENT`, `LOW_INVENTORY`;
-  audit. **Definitions DONE;** LocalStack not loaded; real EventBridge
-  not verified; API destination `x-internal-secret`; `CONNECTION` secret
-  storage; HTTPS + TLS; `RATE` schedule; `AWS_ENDPOINT_URL`.
-- **Scheduled checks code review:** `checkPendingSla` uses createdAt /
-  updatedAt; `PENDING_REQUEST_SLA_MINUTES`; `checkExpiredAssignments`
-  `ASSIGNED` only; `UNCLAIMED_ASSIGNMENT_MINUTES`; `checkLowInventory`
-  `LOW_INVENTORY_THRESHOLD`. **Remaining:** low inventory per region
-  thresholds; per-category thresholds; pending SLA by urgency; expired
-  stage `PICKED_UP`/`IN_TRANSIT`; auto-escalation + auto-cancel policy;
-  alert `eventId`; dedup; re-alert; idempotency permanently-claimed
-  issue above.
+  6h. Emit `PENDING_REQUEST_SLA`, `EXPIRED_ASSIGNMENT`, `LOW_INVENTORY`;
+  write audit. **Definitions DONE;** real EventBridge unverified; LocalStack
+  rules not auto-loaded.
+- **Scheduled checks (updated):** `checkPendingSla` uses createdAt /
+  updatedAt; `checkExpiredAssignments` covers `ASSIGNED` / `PICKED_UP` /
+  `IN_TRANSIT`; `checkLowInventory` uses `LOW_INVENTORY_THRESHOLD`.
+  Idempotency uses **windowed `eventId`s** (pending/expired/low-stock window
+  vars) with processed-event TTL, so runs within a window dedupe and later
+  windows re-alert. **Remaining:** per-region/per-category thresholds,
+  urgency-based SLA, auto-escalation/auto-cancel policy.
 - **DLQ:** per-queue DLQ `maxReceiveCount=3`; CloudWatch; `CHECK_DLQ`;
-  **Verified local DLQs empty.** Remaining DLQ redrive runbook; poison
-  pill; retention; `warmthos-workflow-dlq` vs
-  `warmthos-workflow-events-dlq` name check Terraform vs local vs docs;
-  verify SNS DLQ; SQS visibility; `DLQ` `maxReceiveCount` real AWS.
+  **Verified local DLQs empty.** Remaining DLQ redrive runbook; poison pill;
+  retention; verify SNS DLQ; `maxReceiveCount` on real AWS.
 
 ## Step 9 — Frontend Application
 - **App shell + auth:** Vite; Tailwind; React Query; Axios; Amplify
@@ -384,16 +375,16 @@ Fixes committed this session:
   queue; `Approve`/`Reject`; `reason`; `volunteerId`,`ngoId`;
   `taskToken`; `operations overview`; `regional deficits`; `low stock`;
   **audit logs**; **report export JSON + CSV**; `notification
-  preferences`. **MOSTLY.** **Remaining backend + frontend KPIs**;
-  server audit filters; `actorId`, `entityId`, `createdAt` date filters;
-  audit `metadata`; `export` presigned expiry; `search` server-side;
+  preferences`. **DONE:** rich backend KPIs + frontend dashboard, server
+  audit filters, approval candidate NGOs/volunteers + validation details.
+  **Remaining:** `export` presigned expiry; `search` server-side;
   **notification preferences application**; `PENDING_REQUEST_SLA` UI;
   `EXPIRED_ASSIGNMENT`.
-- **Production build:** `npm run build` **success**; **chunk-size
-  warning** (main chunk >500 kB); Docker nginx; Docker Compose
-  `frontend`. Remaining code-splitting; gzip/brotli; asset cache;
-  `npm run lint`; tests; `Suspense`; error boundary; accessibility; i18n;
-  responsive polish. **Docs name `docs/frontend.md`.**
+- **Production build:** `npm run build` **success**; manual vendor chunk
+  splitting removes the >500 kB warning; Docker nginx; Docker Compose
+  `frontend`. Remaining gzip/brotli; asset cache; `npm run lint`; tests;
+  `Suspense`; error boundary; accessibility; i18n; responsive polish.
+  **Docs name `docs/frontend.md`.**
 - **Checklist naming drift:** actual admin route `/admin/approvals`,
   `/admin/audit`, not `/admin/audit-logs`,`/admin/ngos/pending`.
   Frontend `api.js`, `amplify.js` not `AuthContext`-only. Corrected.
@@ -402,20 +393,22 @@ Fixes committed this session:
 - **IAM per-service least privilege:** `infra/iam/*.json`; Terraform
   loads `infra/iam/<service>.json`; `task` + `task_execution`;
   `step_functions`; `eventbridge_api_destination`. **DONE templates.**
-  **Remaining hardening:** **Bedrock `Resource="*"` in `ai-agent.json`;
-  other `*` resources; actual table/bucket names match provisioned
-  `warmthos-*`; `SQS` + `SNS` resource scoping; Location scoping;
+  **Bedrock `Resource` scoped off `*` in `ai-agent.json`; callback IAM
+  scoped.** **Remaining hardening:** other `*` resources; actual
+  table/bucket names match provisioned `warmthos-*`; `SQS` + `SNS`
+  resource scoping; Location scoping;
   Cognito `UpdateItem`; `Scan` necessity (`listByStatus` currently
   scan!); `region-status-index` query would reduce scan but requires
   region key; `requestRepository` scans?** verify `terraform plan`;
   `scope`; `aws_iam_role` conditions; `ExternalId`; OIDC CI.
 - **Secrets:** `infra/secrets/*.template.json`; Secrets Manager; env;
-  `.gitignore`. **Remaining:** actually create Secrets Manager secrets;
-  ECS `secrets` injection instead of plain `environment`; secret
-  rotation; `COGNITO_CLIENT_SECRET`; `BEDROCK_GUARDRAIL_*`; **do not
-  commit `.env`; currently tracked placeholders in repo history**;
-  scrub secrets from git history if real secrets were ever committed;
-  `.gitignore` alone insufficient.
+  `.gitignore`. **DONE:** Terraform creates `warmthos/<env>/app` secret +
+  version and injects `INTERNAL_SERVICE_SECRET` via ECS `secrets:`;
+  task-execution role granted `secretsmanager:GetSecretValue`.
+  **Remaining:** secret rotation; `COGNITO_CLIENT_SECRET`; wire
+  `BEDROCK_GUARDRAIL_*` from Secrets Manager if desired; **do not commit
+  `.env`; currently tracked placeholders in repo history**; scrub secrets
+  from git history if real secrets were ever committed.
 - **Monitoring:** CloudWatch logs + JSON + correlation; DLQ alarm;
   ALB 5xx; Step Functions; error logs; X-Ray optional; EventBridge;
   `GET /health`. **Definitions + verify logs. Remaining:** real
@@ -425,12 +418,11 @@ Fixes committed this session:
   groups actual); X-Ray `sampling`; `aws-xray` `patch_all`; SQS/SNS
   trace links; Bedrock metrics; latency + cost + quality AI monitoring.
 - **CI `deploy.yml`:** tests + frontend + ECR + ECS + Amplify/CloudFront
-  (S3 implementation in workflow). **DONE definition. Unverified:** run
-  GitHub Actions; real AWS. **Remaining:** **`workflow-runner` image not
-  in CI** (fine for AWS Step Functions if trigger wired); Terraform
-  apply in CI; migrations; `terraform validate` (CLI unavailable here);
-  test `deployment_docker.yml`; E2E in CI; DLQ checks; Bedrock staging;
-  secrets from GitHub; environment approvals; `npm audit`; scans;
+  (S3 implementation in workflow). **DONE definition:** builds/deploys
+  `workflow-runner` and runs a `terraform validate` job. Unverified: run
+  GitHub Actions; real AWS. **Remaining:** Terraform `plan`/`apply` in CI;
+  migrations; test `deployment_docker.yml`; E2E in CI; DLQ checks; Bedrock
+  staging; secrets from GitHub; environment approvals; `npm audit`; scans;
   canary; rollback; code coverage; `npm run lint`; `ruff`; `mypy`;
   Node 22; `CHANGELOG`. Frontend says **Amplify + CloudFront**; actual
   `deploy.yml` uses **S3 + CloudFront**, while Terraform baseline doesn't
@@ -464,43 +456,64 @@ Fixes committed this session:
 
 ## Prioritized remaining work
 
+### Status after AWS-wiring session (this checkout)
+
+Resolved in code (unit/integration tested locally; **real-AWS verification
+still pending**):
+
+- **P0 #1** SQS→Step Functions trigger: `workflow-runner` in
+  `stepfunctions` mode, deployed via Terraform/CI. Exactly-once approval +
+  duplicate-notification resolved.
+- **P0 #2** `SendTaskFailure` on approval failure with `taskToken`.
+- **P0 #3** Scheduled-check idempotency: windowed `eventId`s, processed-event
+  TTL, expanded expired-assignment stages.
+- **P0 #5** Secrets Manager secret + ECS `secrets:` injection; Bedrock IAM
+  scoped off `*`; S3/DynamoDB hardening (PITR, SSE, public-access block, CORS,
+  versioning, TTL).
+- **P0 #7 / #8** Inventory `SET`/`ADD`; validation `details` propagation.
+- **P1** Rich `overview` KPIs; audit server filters + `byEntity`; AI guardrails/
+  timeouts/sanitization; frontend KPIs, audit filters, restock mode, approval
+  details, cancel; Vite code-splitting.
+- **CI** Terraform `validate` job; `workflow-runner` build/deploy; env examples
+  updated with trigger/guardrail/window/TTL vars.
+
+Still open: **P0 #4** real-AWS verification (Cognito, Bedrock model access,
+Step Functions, EventBridge, SQS/S3/Location, ECS); LocalStack Step
+Functions/EventBridge parity; secret rotation + git-history scrub; HTTPS/ACM +
+CloudFront/Amplify; ElastiCache Terraform; broader lint/coverage/scans.
+
 ### P0 — correctness / production blockers
-1. **AWS SQS→Step Functions trigger** (Step 8) — no consumer of
-   `warmthos-ai-analysis-queue` in `APP_ENV=aws`. Wire EventBridge
-   Pipes / Lambda / deploy `sqs-to-stepfunctions`; test real Step
-   Functions. **Verify `AssignResources` + Admin `taskToken`
-   exactly-once**; **double reservation** + **double notification**
-   concerns.
-2. **SendTaskFailure on approval failure when `taskToken`.**
-3. **Scheduled-check idempotency / re-alert** — explicit `eventId`;
-   `LOW_INVENTORY`, `PENDING_REQUEST_SLA`, `EXPIRED_ASSIGNMENT` repeated
-   scheduled runs; processed events retention; permanently claimed.
+1. ~~**AWS SQS→Step Functions trigger**~~ **RESOLVED** —
+   `workflow-runner` `stepfunctions` bridge on ECS; **verify on real AWS**.
+   Exactly-once approval / no double reservation / no double notification
+   resolved in code.
+2. ~~**SendTaskFailure on approval failure when `taskToken`**~~ **RESOLVED.**
+3. ~~**Scheduled-check idempotency / re-alert**~~ **RESOLVED** — windowed
+   `eventId`s + processed-event TTL.
 4. **Real AWS verification** — Cognito, Bedrock Claude 3.5 Sonnet,
    Step Functions, EventBridge, SQS, S3, Location, ECS; Bedrock
-   model access; `AI_MODE=bedrock`; `APP_ENV=aws`.
-5. **Secrets** — don't commit `.env`; currently tracked placeholders in
-   history; ECS Secrets Manager injection; rotate; no `*` IAM;
-   `BEDROCK_MODEL_ID`; `INTERNAL_SERVICE_SECRET`.
-6. **Production DynamoDB/S3 hardening** — backups/PITR; KMS; `force_
-   destroy=false`; `Scan` cost; GSI; S3 public access + CORS + content
-   validation; `requestChecksumCalculation`.
-7. **Inventory `upsert` semantics** — currently **set** `availableQuantity`;
-   restock safe under reserved; verify concurrency; checklist says
-   upsert/restock; history.
-8. **Validation failure `details`** propagation; human-readable checks
-   to Admin UI.
+   model access; `AI_MODE=bedrock`; `APP_ENV=aws`. **OPEN.**
+5. **Secrets** — ECS Secrets Manager injection **DONE**; don't commit
+   `.env`; rotate + scrub git history; no `*` IAM (Bedrock scoped). **PARTIAL.**
+6. **Production DynamoDB/S3 hardening** — SSE + PITR + public-access-block +
+   versioning + TTL **DONE**; still open: KMS customer-managed keys,
+   `force_destroy=false`, `Scan` cost, content validation. **PARTIAL.**
+7. ~~**Inventory `upsert` semantics**~~ **RESOLVED** — `mode: ADD|SET`.
+8. ~~**Validation failure `details`** propagation~~ **RESOLVED** (human-readable
+   rendering in Admin UI **DONE**).
 
 ### P1 — feature completeness
-- `overview` rich KPIs; pending SLA; verified NGOs; inventory + low
-  stock; regional deficits; recent activity; pending approvals.
-- Audit server filters + `byEntity`; `actorId`, `entityId`, date,
-  `action`, `entityType`; export scheduling; `audit` `correlationId`.
-- `checkExpiredAssignments` expand `PICKED_UP` / `IN_TRANSIT`; auto
-  escalation policy; no-auto-cancel vs auto-cancel; `PICKED_UP` request
-  sync; `DELIVERED` failure recovery.
-- Frontend email verification page; password reset; notification center
-  search + preferences; KPIs; `Approvals` `Recommendations` verify;
-  `inventory` restock add/set; `cancel`; maps; document content checks.
+- ~~`overview` rich KPIs~~ **DONE** (pending SLA, verified NGOs, inventory +
+  low stock, regional deficits, recent activity).
+- ~~Audit server filters + `byEntity`~~ **DONE**; still open: export
+  scheduling, `audit` `correlationId`.
+- ~~`checkExpiredAssignments` expand `PICKED_UP` / `IN_TRANSIT`~~ **DONE**;
+  still open: auto-escalation/auto-cancel policy, `PICKED_UP` request sync,
+  `DELIVERED` failure recovery.
+- Frontend: ~~KPIs, audit filters, restock mode, approval details, cancel~~,
+  ~~Vite code-splitting~~ **DONE**; still open: email verification page,
+  password reset, notification center search/preferences, maps, document
+  content checks.
 - `AI_MODE=bedrock` tests + Strands pinned version + `assistant` +
   `_analyze_with_strands` + `_refine_with_bedrock`; Bedrock Guardrails
   `BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION`; other

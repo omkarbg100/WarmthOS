@@ -20,8 +20,9 @@ Specifically **Anthropic Claude 3.5 Sonnet**, Bedrock model id
 (including `.env`, `.env.example`, `.env.aws.example`, Terraform, secrets
 templates, and `app/config.py`) uses the same default value
 `anthropic.claude-3-5-sonnet-20240620-v1:0`. There is no OpenAI / Anthropic
-direct / Ollama / other LLM provider in the codebase; Bedrock guardrail ids
-are only referenced in secret templates, not wired in code. The `model`
+direct / Ollama / other LLM provider in the codebase. Bedrock Guardrails
+are wired: when `BEDROCK_GUARDRAIL_ID` is set, the AI agent passes
+`guardrailIdentifier`/`guardrailVersion` on Bedrock calls. The `model`
 field in a returned recommendation reports which engine produced it
 (`mock-deterministic`, `mock-fallback`, `mock`→…, or the Bedrock model id).
 
@@ -236,11 +237,13 @@ Root `.env` loading: repo-root `.env` then local `.env` (`python-dotenv`).
 - `bedrock` mode: per-request Strands agent run (tool calls + token usage;
   `max_tokens=1200`, model Claude 3.5 Sonnet pricing per AWS Bedrock) plus
   occasional `_refine_with_bedrock` call (`max_tokens=300`); assistant
-  `max_tokens=800`. Latency depends on tool calls; hardening (timeouts,
-  caching, retries, Bedrock Guardrails `BEDROCK_GUARDRAIL_ID` /
-  `BEDROCK_GUARDRAIL_VERSION` in secrets template but not code, alternate
-  model ids e.g. Claude 3 Haiku / Claude Sonnet 4, prompt caching, batch)
-  is not implemented; see [remaining-work.md](./remaining-work.md).
+  `max_tokens=800`. Latency depends on tool calls. Implemented hardening:
+  Bedrock `Config` `read_timeout`/`connect_timeout`/`max_retries`, Bedrock
+  Guardrails (`BEDROCK_GUARDRAIL_ID`/`BEDROCK_GUARDRAIL_VERSION`), prompt
+  size cap (`AI_MAX_PROMPT_CHARS`), tool-output cap
+  (`AI_MAX_TOOL_OUTPUT_CHARS`), and sanitized untrusted (user/DB) text.
+  Still open: prompt caching, alternate model ids (Claude Haiku / Sonnet 4),
+  batching; see [remaining-work.md](./remaining-work.md).
 
 ## 8. Tests
 

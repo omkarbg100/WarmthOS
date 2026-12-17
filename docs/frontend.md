@@ -2,8 +2,9 @@
 
 React + Tailwind CSS SPA. Vite. Build output `frontend/dist`. Local Docker
 nginx + Docker Compose; AWS Amplify + CloudFront or S3 + CloudFront;
-production `npm run build`. Bundle chunk-size warning for main chunk
-(>500 kB); code-splitting recommendation not yet applied.
+production `npm run build`. Manual vendor chunk splitting in
+`vite.config.js` (`react`, `react-query`, `aws`, `http`, `icons`) keeps the
+main chunk under the >500 kB warning threshold.
 
 ## Stack
 - `react`, `react-router-dom`, `@tanstack/react-query`, `axios`,
@@ -153,7 +154,7 @@ production `npm run build`. Bundle chunk-size warning for main chunk
 cd frontend
 npm ci
 npm run dev        # vite :5173
-npm run build      # production bundle (chunk-size warning OK)
+npm run build      # production bundle (vendor chunks split; no size warning)
 ```
 Full-stack Docker: `docker compose up -d --build` → `http://localhost:5173`.
 CI builds production + runs backend tests (`.github/workflows/deploy.yml`).
@@ -161,11 +162,10 @@ CI builds production + runs backend tests (`.github/workflows/deploy.yml`).
 ## Known frontend gaps (honest)
 - No dedicated Email Verification page beyond Register inline Cognito
   verification; `Login` `needsVerification` message.
-- `AdminDashboard` operations overview is minimal; `Approvals`/
-  `AuditLogs` searchable filtering largely client-side; `AuditLogs`
-  `GET` requires `ADMIN`.
+- `AdminDashboard` consumes rich backend KPIs; `AuditLogs` uses
+  server-side filters with cursor pagination; `AuditLogs` `GET` requires
+  `ADMIN`. `Approvals` shows candidate NGOs/volunteers + validation details.
 - Photo uploads rely on S3 presigned `PUT`; server records key at URL
   creation, doesn't verify upload completion.
-- Bundle chunk-size warning.
 - No frontend automated test suite (Vitest/Playwright) in repo; E2E at
   `infra/scripts/e2e-test.mjs` + `e2e-local.mjs`.
