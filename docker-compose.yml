@@ -1,0 +1,185 @@
+services:
+  localstack:
+    image: localstack/localstack:3.8
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=dynamodb,s3,sqs,sns,stepfunctions,events,secretsmanager
+      - AWS_DEFAULT_REGION=${AWS_REGION:-us-east-1}
+      - PERSISTENCE=1
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - ./infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth:
+    build:
+      context: ./backend/services/auth
+      dockerfile: Dockerfile
+    ports:
+      - "${AUTH_PORT:-3001}:3001"
+    env_file:
+      - ./.env
+    environment:
+      - PORT=3001
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - S3_PUBLIC_ENDPOINT=http://localhost:4566
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      localstack:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  relief-core:
+    build:
+      context: ./backend/services/relief-core
+      dockerfile: Dockerfile
+    ports:
+      - "${RELIEF_PORT:-3002}:3002"
+    env_file:
+      - ./.env
+    environment:
+      - PORT=3002
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - S3_PUBLIC_ENDPOINT=http://localhost:4566
+      - REDIS_URL=redis://redis:6379
+      - AUTH_SERVICE_URL=http://auth:3001
+      - AI_SERVICE_URL=http://ai-agent:3003
+      - SQS_AI_ANALYSIS_QUEUE_URL=http://localstack:4566/000000000000/warmthos-ai-analysis-queue
+      - SQS_NOTIFICATIONS_QUEUE_URL=http://localstack:4566/000000000000/warmthos-notifications-queue
+      - SQS_WORKFLOW_EVENTS_QUEUE_URL=http://localstack:4566/000000000000/warmthos-workflow-events-queue
+    depends_on:
+      localstack:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth:
+        condition: service_started
+
+  ai-agent:
+    build:
+      context: ./backend/services/ai-agent
+      dockerfile: Dockerfile
+    ports:
+      - "${AI_PORT:-3003}:3003"
+    env_file:
+      - ./.env
+    environment:
+      - PORT=3003
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - AUTH_SERVICE_URL=http://auth:3001
+      - RELIEF_SERVICE_URL=http://relief-core:3002
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  admin-audit:
+    build:
+      context: ./backend/services/admin-audit
+      dockerfile: Dockerfile
+    ports:
+      - "${ADMIN_PORT:-3004}:3004"
+    env_file:
+      - ./.env
+    environment:
+      - PORT=3004
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - S3_PUBLIC_ENDPOINT=http://localhost:4566
+      - REDIS_URL=redis://redis:6379
+      - AUTH_SERVICE_URL=http://auth:3001
+      - RELIEF_SERVICE_URL=http://relief-core:3002
+      - SQS_NOTIFICATIONS_QUEUE_URL=http://localstack:4566/000000000000/warmthos-notifications-queue
+    depends_on:
+      localstack:
+        condition: service_healthy
+      auth:
+        condition: service_started
+      relief-core:
+        condition: service_started
+
+  notification:
+    build:
+      context: ./backend/services/notification
+      dockerfile: Dockerfile
+    ports:
+      - "${NOTIFICATION_PORT:-3005}:3005"
+    env_file:
+      - ./.env
+    environment:
+      - PORT=3005
+      - AWS_ENDPOINT_URL=http://localstack:4566
+      - SQS_NOTIFICATIONS_QUEUE_URL=http://localstack:4566/000000000000/warmthos-notifications-queue
+      - SQS_NOTIFICATIONS_DLQ_URL=http://localstack:4566/000000000000/warmthos-notifications-dlq
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  gateway:
+    build:
+      context: ./backend/gateway
+      dockerfile: Dockerfile
+    ports:
+      - "${GATEWAY_PORT:-3000}:3000"
+    env_file:
+      - ./.env
+    environment:
+      - PORT=3000
+      - REDIS_URL=redis://redis:6379
+      - AUTH_SERVICE_URL=http://auth:3001
+      - RELIEF_SERVICE_URL=http://relief-core:3002
+      - AI_SERVICE_URL=http://ai-agent:3003
+      - ADMIN_SERVICE_URL=http://admin-audit:3004
+      - NOTIFICATION_SERVICE_URL=http://notification:3005
+    depends_on:
+      redis:
+        condition: service_healthy
+      auth:
+        condition: service_started
+      relief-core:
+        condition: service_started
+      ai-agent:
+        condition: service_started
+      admin-audit:
+        condition: service_started
+      notification:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost:3000/api}
+        - VITE_AWS_REGION=${VITE_AWS_REGION:-us-east-1}
+        - VITE_COGNITO_USER_POOL_ID=${VITE_COGNITO_USER_POOL_ID:-us-east-1_warmthoslocal}
+        - VITE_COGNITO_CLIENT_ID=${VITE_COGNITO_CLIENT_ID:-warmthos-local-web-client}
+        - VITE_AUTH_MODE=${VITE_AUTH_MODE:-local}
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    env_file:
+      - ./.env
+    depends_on:
+      gateway:
+        condition: service_started
+
+volumes:
+  localstack-data:
+  redis-data:
