@@ -1,121 +1,93 @@
-# Uses a single IAM user (AWS_ACCESS_KEY / AWS_SECRET_ACCESS_KEY) for all AWS operations.
-name: allverse ai deployment
+name: WarmthOS AWS Deployment
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 env:
   AWS_REGION: ${{ secrets.AWS_REGION }}
   AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+  ECR_REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
+  ECS_CLUSTER: ${{ secrets.ECS_CLUSTER }}
 
 jobs:
-  deploy-backend:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Test gateway
+        run: cd backend/gateway && npm ci && npm test
+      - name: Test auth
+        run: cd backend/services/auth && npm ci && npm test
+      - name: Test relief-core
+        run: cd backend/services/relief-core && npm ci && npm test
+      - name: Test admin-audit
+        run: cd backend/services/admin-audit && npm ci && npm test
+      - name: Test notification
+        run: cd backend/services/notification && npm ci && npm test
+      - name: Test workflow-runner
+        run: cd backend/services/workflow-runner && npm ci && npm test
+      - name: Test ai-agent
+        run: cd backend/services/ai-agent && pip install -r requirements.txt && pytest -q
+      - name: Build frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_AWS_REGION: ${{ secrets.AWS_REGION }}
+          VITE_COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
+          VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
+          VITE_AUTH_MODE: aws
+        run: cd frontend && npm ci && npm run build
 
-      - name: aws configure
-        uses: aws-actions/configure-aws-credentials@v4
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Login to ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build and push litellm if changed
-        env:
-          UPSTREAM_TAG: ${{ vars.LITELLM_UPSTREAM_TAG || 'main-latest' }}
+      - name: Build and push images
         run: |
           set -euo pipefail
-          HASH=$( { find images/litellm -type f -print0 | sort -z | xargs -0 sha256sum; printf 'base=%s\n' "$UPSTREAM_TAG"; } | sha256sum | cut -c1-12 )
-          if aws ecr describe-images --repository-name litellm --image-ids imageTag="$HASH" --region "$AWS_REGION" >/dev/null 2>&1; then
-            echo "litellm:$HASH already in ECR, skipping"
-          else
-            docker build --build-arg LITELLM_BASE_IMAGE="ghcr.io/berriai/litellm:$UPSTREAM_TAG" -f images/litellm/Dockerfile -t "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/litellm:$HASH" images/litellm
-            docker push "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/litellm:$HASH"
-          fi
-          docker tag "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/litellm:$HASH" "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/litellm:latest"
-          docker push "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/litellm:latest"
+          SHA=$(git rev-parse --short HEAD)
+          build_push () {
+            local name=$1 ctx=$2
+            docker build -t $ECR_REGISTRY/$name:$SHA -t $ECR_REGISTRY/$name:latest "$ctx"
+            docker push $ECR_REGISTRY/$name:$SHA
+            docker push $ECR_REGISTRY/$name:latest
+          }
+          build_push warmthos-gateway backend/gateway
+          build_push warmthos-auth backend/services/auth
+          build_push warmthos-relief-core backend/services/relief-core
+          build_push warmthos-ai-agent backend/services/ai-agent
+          build_push warmthos-admin-audit backend/services/admin-audit
+          build_push warmthos-notification backend/services/notification
 
-      - name: Build Gateway
+      - name: Deploy ECS services
         run: |
-          docker build -f backend/gateway/Dockerfile -t gateway backend
-          docker tag gateway:latest $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/gateway:latest
-          docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/gateway:latest
-
-      - name: Build Auth
-        run: |
-          docker build -f backend/services/auth/Dockerfile -t auth-service backend
-          docker tag auth-service:latest $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/auth-service:latest
-          docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/auth-service:latest
-
-      - name: Build Chat
-        run: |
-          docker build -f backend/services/chat/Dockerfile -t chat-service backend
-          docker tag chat-service:latest $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/chat-service:latest
-          docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/chat-service:latest
-
-      - name: Build agent
-        run: |
-          docker build -f backend/services/agent/Dockerfile -t agent-service backend/services/agent
-          docker tag agent-service:latest $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/agent-service:latest
-          docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/agent-service:latest
-
-      - name: Build billing
-        run: |
-          docker build -f backend/services/billing/Dockerfile -t billing-service backend
-          docker tag billing-service:latest $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/billing-service:latest
-          docker push $AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/billing-service:latest
-
-      - name: Force new deployment on application services
-        env:
-          ECS_CLUSTER: ${{ secrets.ECS_CLUSTER }}
-        run: |
-          for svc in ${{ secrets.GATEWAY_SERVICE }} ${{ secrets.AUTH_SERVICE }} ${{ secrets.CHAT_SERVICE }} ${{ secrets.AGENT_SERVICE }} ${{ secrets.BILLING_SERVICE }} litellm-service; do
+          set -euo pipefail
+          for svc in warmthos-gateway warmthos-auth warmthos-relief-core warmthos-ai-agent warmthos-admin-audit warmthos-notification; do
             aws ecs update-service --cluster "$ECS_CLUSTER" --service "$svc" --force-new-deployment --region "$AWS_REGION" >/dev/null
           done
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services ${{ secrets.GATEWAY_SERVICE }} ${{ secrets.AUTH_SERVICE }} ${{ secrets.CHAT_SERVICE }} ${{ secrets.AGENT_SERVICE }} ${{ secrets.BILLING_SERVICE }} litellm-service --region "$AWS_REGION"
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services warmthos-gateway warmthos-auth warmthos-relief-core warmthos-ai-agent warmthos-admin-audit warmthos-notification --region "$AWS_REGION"
 
-  deploy-frontend:
-    needs: deploy-backend
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: build frontend
+      - name: Deploy frontend to S3/CloudFront
         env:
-          VITE_SERVER_URL: ${{ vars.GATEWAY_PUBLIC_URL }}
-          VITE_ALLOW_DEV_LOGIN: 'false'
-          VITE_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
-          VITE_RAZORPAY_KEY_ID: ${{ vars.RAZORPAY_KEY_ID }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_AWS_REGION: ${{ secrets.AWS_REGION }}
+          VITE_COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
+          VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
+          VITE_AUTH_MODE: aws
         run: |
-          if [ -z "$VITE_SERVER_URL" ]; then
-            echo "GATEWAY_PUBLIC_URL repository variable is required for production builds." >&2
-            exit 1
-          fi
-          cd frontend
-          npm install
-          npm run build
-
-      - name: aws configure
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: upload to s3
-        run: |
-          aws s3 sync frontend/dist s3://${{ secrets.S3_BUCKET }} --delete
-
-      - name: invalidate cloudfront
-        run: |
+          cd frontend && npm ci && npm run build
+          aws s3 sync dist s3://${{ secrets.FRONTEND_S3_BUCKET }} --delete
           aws cloudfront create-invalidation --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} --paths "/*"

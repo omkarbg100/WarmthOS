@@ -1,0 +1,69 @@
+# AWS mode override: run containers against real AWS (no LocalStack).
+# Usage:
+#   cp .env.aws.example .env   # fill real values
+#   docker compose -f docker-compose.yml -f docker-compose.aws.yml up --build
+services:
+  localstack:
+    profiles: ["local-only"]
+  redis:
+    profiles: ["local-only"]
+
+  auth:
+    environment:
+      - APP_ENV=aws
+      - AWS_ENDPOINT_URL=
+      - S3_PUBLIC_ENDPOINT=
+      - REDIS_URL=${REDIS_URL}
+    depends_on: {}
+
+  relief-core:
+    environment:
+      - APP_ENV=aws
+      - AWS_ENDPOINT_URL=
+      - S3_PUBLIC_ENDPOINT=
+      - REDIS_URL=${REDIS_URL}
+    depends_on:
+      auth:
+        condition: service_started
+
+  ai-agent:
+    environment:
+      - APP_ENV=aws
+      - AWS_ENDPOINT_URL=
+    depends_on: {}
+
+  admin-audit:
+    environment:
+      - APP_ENV=aws
+      - AWS_ENDPOINT_URL=
+      - S3_PUBLIC_ENDPOINT=
+    depends_on:
+      auth:
+        condition: service_started
+      relief-core:
+        condition: service_started
+
+  notification:
+    environment:
+      - APP_ENV=aws
+      - AWS_ENDPOINT_URL=
+    depends_on: {}
+
+  gateway:
+    environment:
+      - APP_ENV=aws
+      - REDIS_URL=${REDIS_URL}
+    depends_on:
+      auth:
+        condition: service_started
+      relief-core:
+        condition: service_started
+      ai-agent:
+        condition: service_started
+      admin-audit:
+        condition: service_started
+      notification:
+        condition: service_started
+
+  workflow-runner:
+    profiles: ["local-only"]
