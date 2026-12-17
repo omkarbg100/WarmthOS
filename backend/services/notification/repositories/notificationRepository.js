@@ -1,0 +1,20 @@
+import { randomUUID } from 'node:crypto';
+import { PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+export function createNotificationRepository({ config, ddb }) {
+  const table = config.tables.notifications;
+  return {
+    async create(item) {
+      const record = { notificationId: `ntf_${randomUUID()}`, read: false, createdAt: new Date().toISOString(), ...item };
+      await ddb.send(new PutCommand({ TableName: table, Item: record }));
+      return record;
+    },
+    async listForRecipient(recipientId, limit=50) {
+      const { Items } = await ddb.send(new QueryCommand({ TableName: table, KeyConditionExpression: 'recipientId = :r', ExpressionAttributeValues: { ':r': recipientId }, ScanIndexForward:false, Limit: limit }));
+      return Items || [];
+    },
+    async markRead(recipientId, notificationId) {
+      const { Attributes } = await ddb.send(new UpdateCommand({ TableName: table, Key: { recipientId, notificationId }, UpdateExpression: 'SET #r = :t, readAt = :now', ExpressionAttributeNames: { '#r':'read' }, ExpressionAttributeValues: { ':t': true, ':now': new Date().toISOString() }, ReturnValues:'ALL_NEW' }));
+      return Attributes;
+    }
+  };
+}
