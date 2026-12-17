@@ -7,9 +7,7 @@ export function createNotificationRoutes({ service, config = {} }) {
   router.post('/api/notifications/preferences', identity, requireUser, asyncHandler(async (req,res)=> {
     const body = req.body || {};
     const preferences = {
-      email: body.email !== false,
-      sms: body.sms === true,
-      inApp: body.inApp !== false,
+      inApp: body.inApp !== false && body.in_app !== false,
     };
     res.json({ preferences: await service.setPreferences(req.user.userId, preferences) }); }));
   router.post('/api/notifications/internal/publish', internalOnly(config), asyncHandler(async (req,res)=> { await service.handleMessage(req.body, `manual_${Date.now()}`); res.status(202).json({ accepted: true }); }));

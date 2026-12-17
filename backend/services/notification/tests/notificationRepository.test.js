@@ -35,3 +35,20 @@ test('listForRecipient returns newest-first across pages and applies limit', asy
   const top1 = await repo.listForRecipient('u', 1);
   assert.equal(top1.length, 1);
 });
+
+test('setPreferences merges safe preference updates with existing profile preferences', async () => {
+  const sent = [];
+  const ddb = {
+    async send(command) {
+      sent.push(command);
+      if (command.input.UpdateExpression) return { Attributes: { preferences: command.input.ExpressionAttributeValues[':p'] } };
+      return { Item: { preferences: { inApp: true, theme: 'dark' } } };
+    },
+  };
+  const repo = createNotificationRepository({ config: { tables: { notifications: 'n', users: 'warmthos-users' } }, ddb });
+  const saved = await repo.setPreferences('usr_1', { inApp: false });
+
+  assert.deepEqual(saved, { inApp: false, theme: 'dark' });
+  assert.equal(sent[0].input.Key.userId, 'usr_1');
+  assert.equal(sent[1].input.ExpressionAttributeValues[':p'].theme, 'dark');
+});

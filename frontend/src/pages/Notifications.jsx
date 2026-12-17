@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../config/api';
 
@@ -6,17 +6,16 @@ export default function Notifications() {
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey:['notifications'], queryFn: async()=> (await api.get('/notifications')).data.notifications });
   const mark = useMutation({ mutationFn: async(id)=> api.patch(`/notifications/${id}/read`), onSuccess: ()=>qc.invalidateQueries({queryKey:['notifications']}) });
-  const [prefs,setPrefs]=useState({ email:true, sms:false, inApp:true });
+  const [prefs,setPrefs]=useState({ inApp:true });
   const [prefsMsg,setPrefsMsg]=useState('');
-  const savePrefs = async()=>{ setPrefsMsg(''); try { await api.post('/notifications/preferences', prefs); setPrefsMsg('Preferences saved'); } catch(e){ setPrefsMsg(e.message); } };
+  useEffect(()=>{ let active=true; api.get('/auth/me').then(({data})=>{ if(!active) return; const p=data?.user?.preferences||{}; setPrefs({ inApp:p.inApp !== false && p.in_app !== false }); }).catch(()=>{}); return ()=>{ active=false; }; },[]);
+  const savePrefs = async()=>{ setPrefsMsg(''); try { const { data }=await api.post('/notifications/preferences', prefs); if(data?.preferences) setPrefs({ inApp:data.preferences.inApp !== false && data.preferences.in_app !== false }); setPrefsMsg('Preferences saved'); } catch(e){ setPrefsMsg(e.message); } };
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Notifications</h1>
       <div className="card">
         <h2 className="font-semibold">Preferences</h2>
         <div className="mt-3 flex flex-wrap gap-4 text-sm">
-          <label><input type="checkbox" checked={prefs.email} onChange={e=>setPrefs({...prefs,email:e.target.checked})} /> Email</label>
-          <label><input type="checkbox" checked={prefs.sms} onChange={e=>setPrefs({...prefs,sms:e.target.checked})} /> SMS</label>
           <label><input type="checkbox" checked={prefs.inApp} onChange={e=>setPrefs({...prefs,inApp:e.target.checked})} /> In-app</label>
           <button className="btn-secondary" onClick={savePrefs}>Save preferences</button>
         </div>

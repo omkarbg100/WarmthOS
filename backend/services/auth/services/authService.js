@@ -37,7 +37,7 @@ export function createAuthService({ config, repositories, s3, publicS3, logger }
       region: input.region || '',
       ngoIds: input.ngoIds || [],
       passwordHash: hashPassword(input.password),
-      preferences: { email: true, sms: false },
+      preferences: { inApp: true },
       createdAt: now(),
       updatedAt: now(),
     };
@@ -80,7 +80,7 @@ export function createAuthService({ config, repositories, s3, publicS3, logger }
       phone: '',
       region: '',
       ngoIds: identity.ngoIds || [],
-      preferences: { email: true, sms: false },
+      preferences: { inApp: true },
       createdAt: now(),
       updatedAt: now(),
     };

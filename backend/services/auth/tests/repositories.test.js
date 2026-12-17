@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVolunteerRepository } from '../repositories/volunteerRepository.js';
 import { createNgoRepository } from '../repositories/ngoRepository.js';
+import { createUserRepository } from '../repositories/userRepository.js';
 
 function recordingDdb(results = []) {
   const sent = [];
@@ -14,6 +15,14 @@ function recordingDdb(results = []) {
     },
   };
 }
+
+test('user preference patches merge with existing preferences', async () => {
+  const ddb = recordingDdb([{ Item: { preferences:{ inApp:true, theme:'dark' } } }, {}]);
+  const repo = createUserRepository({ config: { tables: { users:'warmthos-users' } }, ddb });
+  await repo.update('usr_1', { preferences:{ inApp:false } });
+  const update = ddb.sent[1];
+  assert.deepEqual(update.input.ExpressionAttributeValues[':v0'], { inApp:false, theme:'dark' });
+});
 
 test('volunteer listByRegionAvailability aliases reserved keywords in key condition', async () => {
   const ddb = recordingDdb([{ Items: [] }]);

@@ -5,7 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { loadConfig } from './config/env.js';
 import { createLogger } from './lib/logger.js';
-import { createDocumentClient, createSnsClient, createSqsClient } from './lib/aws.js';
+import { createDocumentClient, createSqsClient } from './lib/aws.js';
 import { correlation, errorHandler } from './lib/http.js';
 import { createNotificationRepository } from './repositories/notificationRepository.js';
 import { createIdempotencyRepository } from './repositories/idempotencyRepository.js';
@@ -17,10 +17,9 @@ export function createApp(overrides = {}) {
   const logger = overrides.logger || createLogger(config.serviceName);
   const ddb = overrides.ddb || createDocumentClient(config);
   const sqs = overrides.sqs || createSqsClient(config);
-  const sns = overrides.sns || createSnsClient(config);
   const notificationRepo = overrides.notificationRepo || createNotificationRepository({ config, ddb });
   const idempotencyRepo = overrides.idempotencyRepo || createIdempotencyRepository({ config, ddb });
-  const service = overrides.service || createNotificationService({ config, ddb, sqs, sns, notificationRepo, idempotencyRepo, logger });
+  const service = overrides.service || createNotificationService({ config, ddb, sqs, notificationRepo, idempotencyRepo, logger });
 
   const app = express();
   app.use(helmet());

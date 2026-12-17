@@ -19,6 +19,31 @@ It uses AI agents to analyse requests, assess urgency, recommend resource alloca
 - Real-time status updates and notifications.
 - Administrative approval and audit tracking.
 
+### Documentation
+
+Full documentation lives in [`docs/`](./docs/README.md):
+
+| Doc | Contents |
+|---|---|
+| [docs/architecture.md](./docs/architecture.md) | System architecture, layers, data flow, security, scalability, deployment |
+| [docs/services.md](./docs/services.md) | All microservices, responsibilities, routes, data ownership |
+| [docs/api.md](./docs/api.md) | HTTP API reference (gateway + downstream + internal) |
+| [docs/ai-agent.md](./docs/ai-agent.md) | **Which LLM is used**, AI modes, tools, schemas, safety, fallbacks |
+| [docs/workflow.md](./docs/workflow.md) | Step Functions, local runner, SQS triggers, scheduled checks, human approval |
+| [docs/frontend.md](./docs/frontend.md) | React app, roles, pages, routing, auth, uploads |
+| [docs/data-model.md](./docs/data-model.md) | DynamoDB tables + GSIs, S3 buckets, SQS, lifecycles |
+| [docs/local-development.md](./docs/local-development.md) | Run locally, Docker, testing, E2E, troubleshooting |
+| [docs/configuration.md](./docs/configuration.md) | Environment variables, local vs AWS, secrets |
+| [docs/infrastructure.md](./docs/infrastructure.md) | LocalStack, Terraform, IAM, monitoring, secrets, CI/CD |
+| [docs/testing.md](./docs/testing.md) | Test commands, coverage, E2E, verification log |
+| [docs/remaining-work.md](./docs/remaining-work.md) | **What is remaining**, checklist audit, known gaps, bugs fixed |
+
+**LLM:** currently `AI_MODE=mock` (no LLM called); when `AI_MODE=bedrock`,
+**Amazon Bedrock Anthropic Claude 3.5 Sonnet** `anthropic.claude-3-5-sonnet-20240620-v1:0`
+(`BEDROCK_MODEL_ID`, region `AWS_REGION`; Strands Agents SDK; read-only
+tools; human approval + backend re-validation). See
+[docs/ai-agent.md](./docs/ai-agent.md).
+
 ---
 
 ## 2. Technology Stack
@@ -36,7 +61,7 @@ It uses AI agents to analyse requests, assess urgency, recommend resource alloca
 | Database | Amazon DynamoDB |
 | Object Storage | Amazon S3 |
 | Cache | Amazon ElastiCache (Redis) |
-| Messaging | Amazon SQS, Amazon SNS |
+| Messaging | Amazon SQS |
 | Workflow Orchestration | AWS Step Functions |
 | Event Management | Amazon EventBridge |
 | Authentication | Amazon Cognito |
@@ -120,11 +145,11 @@ Each microservice is independently developed and containerised using Docker. The
                          RELIEF ASSIGNMENT
                                    |
                                    v
-                          NOTIFICATION SERVICE
-                              (Node.js)
-                                   |
-                                   v
-                             AMAZON SNS
+                           NOTIFICATION SERVICE
+                               (Node.js)
+                                    |
+                                    v
+                              IN-APP INBOX
 ```
 
 ---
@@ -218,7 +243,7 @@ Responsibilities:
 - Approval and rejection notifications.
 - Distribution status updates.
 
-Amazon SNS is used for notification distribution.
+In-app notification records are stored for platform users.
 
 ### 4.6 Admin / Audit Service – Node.js
 
@@ -385,11 +410,7 @@ Used for:
 - Prioritisation recommendations.
 - Resource allocation planning.
 
-### 5.14 Amazon SNS
-
-Distributes notifications to subscribed endpoints and supported delivery channels.
-
-### 5.15 Amazon Location Service
+### 5.14 Amazon Location Service
 
 Provides location-related functionality.
 
@@ -398,7 +419,7 @@ Provides location-related functionality.
 - Geographic context.
 - Route and distance calculations.
 
-### 5.16 Security and Monitoring
+### 5.15 Security and Monitoring
 
 | AWS Service | Responsibility |
 |---|---|
@@ -485,9 +506,9 @@ After approval:
 
 ### Step 9: Notifications
 
-The Notification Service publishes relevant updates through Amazon SNS.
+The Notification Service records relevant in-app updates.
 
-The citizen, NGO, and volunteer receive their respective notifications.
+The citizen, NGO, and volunteer see their respective notifications.
 
 ---
 
@@ -520,7 +541,6 @@ Examples:
 Technology:
 
 - Amazon SQS.
-- Amazon SNS.
 - AWS Step Functions.
 - Amazon EventBridge.
 
@@ -621,6 +641,6 @@ The platform uses:
 - DynamoDB and S3 for data storage.
 - SQS and Step Functions for reliable workflows.
 - Cognito for authentication.
-- SNS for notifications.
+- In-app notifications.
 
 **The main objective is to build a reliable, scalable, and intelligent relief coordination platform where AI assists decision-making while backend validation and human approval maintain control over real-world actions.**

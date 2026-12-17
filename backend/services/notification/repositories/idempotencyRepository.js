@@ -1,4 +1,4 @@
-import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 export function createIdempotencyRepository({ config, ddb }) {
   const table = config.tables.processedEvents;
   return {
@@ -10,6 +10,9 @@ export function createIdempotencyRepository({ config, ddb }) {
         if (err.name === 'ConditionalCheckFailedException') return false;
         throw err;
       }
+    },
+    async release(eventId) {
+      await ddb.send(new DeleteCommand({ TableName: table, Key: { eventId } }));
     }
   };
 }

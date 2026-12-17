@@ -29,7 +29,11 @@ export const updateProfileSchema = z.object({
   phone: z.string().optional(),
   region: z.string().optional(),
   preferences: z
-    .object({ email: z.boolean().optional(), sms: z.boolean().optional(), inApp: z.boolean().optional() })
+    .object({ inApp: z.boolean().optional(), in_app: z.boolean().optional() })
+    .transform((prefs) => {
+      const { in_app, ...rest } = prefs;
+      return in_app === undefined ? rest : { ...rest, inApp: rest.inApp ?? in_app };
+    })
     .optional(),
   ngoIds: z.array(z.string()).optional(),
 });

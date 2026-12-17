@@ -30,7 +30,12 @@ export function createUserRepository({ config, ddb }) {
     },
 
     async update(userId, patch) {
-      const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+      const effectivePatch = { ...patch };
+      if (patch.preferences && typeof patch.preferences === 'object' && !Array.isArray(patch.preferences)) {
+        const current = await this.getById(userId);
+        effectivePatch.preferences = { ...(current?.preferences || {}), ...patch.preferences };
+      }
+      const entries = Object.entries(effectivePatch).filter(([, v]) => v !== undefined);
       if (entries.length === 0) return this.getById(userId);
       const names = {};
       const values = {};

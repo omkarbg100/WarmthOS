@@ -228,7 +228,6 @@ resource "aws_ecs_task_definition" "svc" {
       {name="SQS_AI_ANALYSIS_QUEUE_URL", value=aws_sqs_queue.ai.url},
       {name="SQS_NOTIFICATIONS_QUEUE_URL", value=aws_sqs_queue.notif.url},
       {name="SQS_WORKFLOW_EVENTS_QUEUE_URL", value=aws_sqs_queue.workflow.url},
-      {name="SNS_ALERTS_TOPIC_ARN", value=aws_sns_topic.alerts.arn},
       {name="STEP_FUNCTIONS_RELIEF_ARN", value=aws_sfn_state_machine.relief.arn},
       {name="STEP_FUNCTIONS_HTTP_CONNECTION_ARN", value=aws_cloudwatch_event_connection.internal.arn},
       {name="BEDROCK_MODEL_ID", value="anthropic.claude-3-5-sonnet-20240620-v1:0"},

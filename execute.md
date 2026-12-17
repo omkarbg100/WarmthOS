@@ -1,6 +1,11 @@
 # WarmthOS — Step-by-Step Build & Execution Plan
 
 > Based on [`Readme.md`](./Readme.md) and [`WarmthOS_AWS_Architecture (2).drawio`](./WarmthOS_AWS_Architecture%20(2).drawio), structured as strictly independent microservices (`backend/gateway`, `backend/services/*`, `frontend`, `infra`, `.github/workflows`) with no shared backend code layer.
+>
+> **Current status:** original checkboxes below are the build plan; verified
+> implemented-vs-remaining audit, bugs fixed, and prioritized gaps are in
+> [`docs/remaining-work.md`](./docs/remaining-work.md). Full docs index:
+> [`docs/`](./docs/README.md).
 
 ---
 
@@ -203,15 +208,15 @@ Implement the standalone administrative governance service for NGO verification,
 ---
 
 ### Step 7 — Notification Service (`backend/services/notification/`)
-Implement the standalone asynchronous notification service via SQS, Amazon SNS delivery (SMS/Email), and a persistent user notification inbox.
+Implement the standalone asynchronous notification service via SQS and a persistent user notification inbox.
 
 - [ ] **7.1 Standalone Setup, Repository & Idempotency**
-  - Standalone `package.json`, root `.env` loader, DynamoDB / SQS / SNS SDK clients.
+  - Standalone `package.json`, root `.env` loader, DynamoDB / SQS SDK clients.
   - `repositories/notificationRepository.js` (`warmthos-notifications`: PK `recipientId`, SK `notificationId`).
   - `repositories/idempotencyRepository.js` (`warmthos-processed-events`: conditional put `attribute_not_exists(eventId)` so duplicate SQS deliveries are safely ignored).
-- [ ] **7.2 SQS Consumer & Amazon SNS Dispatcher**
+- [ ] **7.2 SQS Consumer & In-app Dispatcher**
   - Poll `warmthos-notifications-queue` (with visibility timeout, retries, and DLQ dead-lettering after 3 failures).
-  - Format and publish alerts via **Amazon SNS** (SMS & Email) and write in-app notification records for:
+  - Write in-app notification records for:
     - Request submitted / AI analysis completed
     - Request approved / rejected
     - Volunteer assignment created / delivery completed
@@ -219,7 +224,7 @@ Implement the standalone asynchronous notification service via SQS, Amazon SNS d
     - Low-inventory / pending-request SLA alerts
 - [ ] **7.3 API Endpoints, Container & Tests**
   - `GET /api/notifications`, `PATCH /api/notifications/:id/read`, `POST /api/notifications/preferences`.
-  - Write standalone `Dockerfile` and tests (`tests/notification.test.js`) verifying idempotent event processing and SNS dispatch.
+  - Write standalone `Dockerfile` and tests (`tests/notification.test.js`) verifying idempotent event processing.
 
 ---
 
@@ -288,6 +293,6 @@ Validate the complete system flow end-to-end against `Readme.md` Section 6.
     3. Step Functions triggers AI Agent (Python + Strands + Bedrock/mock) → produces classification, priority & NGO/volunteer recommendation.
     4. Relief Core validates business rules; Admin/NGO performs human approval via Admin/Audit Service.
     5. Relief Core atomically reserves inventory and assigns volunteer; volunteer uploads delivery proof to S3 and marks `DELIVERED`.
-    6. Notification Service consumes SQS events, publishes SNS alerts, and records in-app notifications; Audit Service logs every decision.
+    6. Notification Service consumes SQS events and records in-app notifications; Audit Service logs every decision.
 - [ ] **11.2 Final Checks**
   - Run all service unit/integration test suites (`npm test` / `pytest`), `frontend` build, `docker compose` smoke test, and confirm zero messages stuck in DLQs.
