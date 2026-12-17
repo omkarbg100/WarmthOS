@@ -139,6 +139,14 @@ export function createAuthRoutes({ config, service }) {
 
   // ── Internal (service-to-service) ──────────────────────────────────────────
   router.get(
+    '/internal/auth/ngos',
+    internal,
+    asyncHandler(async (req, res) => {
+      res.json({ ngos: await service.listNgos(req.query.status) });
+    }),
+  );
+
+  router.get(
     '/internal/auth/ngos/nearby',
     internal,
     asyncHandler(async (req, res) => {

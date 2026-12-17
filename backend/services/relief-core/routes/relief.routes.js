@@ -166,6 +166,15 @@ export function createReliefRoutes({ config, services }) {
 
   // ── Internal (AI tools / workflow / admin callbacks) ───────────────────────
   router.get(
+    '/internal/relief/requests',
+    internal,
+    asyncHandler(async (req, res) => {
+      const status = req.query.status || 'PENDING_APPROVAL';
+      res.json({ requests: await services.requestService.listByStatus(status) });
+    }),
+  );
+
+  router.get(
     '/internal/relief/requests/:id',
     internal,
     asyncHandler(async (req, res) => {

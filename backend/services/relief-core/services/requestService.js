@@ -82,8 +82,12 @@ export function createRequestService({ config, repositories, publicS3, events, l
   async function listRequests(user, query = {}) {
     if (query.status) return requests.queryByStatus(query.status);
     if (query.region) return requests.queryByRegionStatus(query.region, query.status || 'SUBMITTED');
-    if (user?.role === 'ADMIN') return requests.queryByStatus(query.status || 'PENDING_APPROVAL');
+    if (user?.role === 'ADMIN' || user?.role === 'NGO') return requests.queryByStatus(query.status || 'PENDING_APPROVAL');
     return requests.queryByCitizen(user.userId);
+  }
+
+  async function listByStatus(status) {
+    return requests.queryByStatus(status);
   }
 
   async function createUploadUrl(requestId, user, { fileName, contentType }) {
@@ -102,5 +106,5 @@ export function createRequestService({ config, repositories, publicS3, events, l
     return { uploadUrl, key, bucket: config.buckets.attachments, expiresIn: config.presignExpiresSec };
   }
 
-  return { createRequest, getRequest, listRequests, createUploadUrl, resolveLocation };
+  return { createRequest, getRequest, listRequests, listByStatus, createUploadUrl, resolveLocation };
 }
