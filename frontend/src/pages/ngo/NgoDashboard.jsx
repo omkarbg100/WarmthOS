@@ -26,9 +26,21 @@ export default function NgoDashboard() {
 
 function NgoRegisterForm() {
   const [form,setForm]=useState({ name:'', region:'Delhi', latitude:28.6139, longitude:77.209, coverageRadiusKm:25, categories:'BLANKETS,FOOD' });
-  const [msg,setMsg]=useState(''); const [err,setErr]=useState('');
+  const [msg,setMsg]=useState(''); const [err,setErr]=useState(''); const [docFile,setDocFile]=useState(null);
   const set=(k)=>(e)=>setForm({...form,[k]:e.target.value});
-  const submit=async(e)=>{ e.preventDefault(); setErr(''); setMsg(''); try{ const payload={...form, latitude:Number(form.latitude), longitude:Number(form.longitude), coverageRadiusKm:Number(form.coverageRadiusKm), categories:form.categories.split(',').map(s=>s.trim()).filter(Boolean)}; const {data}=await api.post('/auth/ngos', payload); setMsg(`NGO registered (${data.ngo.ngoId}). Ask an admin to verify it, then re-login to refresh linked NGO.`); } catch(e){ setErr(e.message);} };
+  const submit=async(e)=>{
+    e.preventDefault(); setErr(''); setMsg('');
+    try{
+      const payload={...form, latitude:Number(form.latitude), longitude:Number(form.longitude), coverageRadiusKm:Number(form.coverageRadiusKm), categories:form.categories.split(',').map(s=>s.trim()).filter(Boolean)};
+      const {data}=await api.post('/auth/ngos', payload);
+      const ngoId=data.ngo.ngoId;
+      if (docFile) {
+        const up=await api.post(`/auth/ngos/${ngoId}/documents/upload-url`, { fileName: docFile.name, contentType: docFile.type || 'application/octet-stream' });
+        await fetch(up.data.uploadUrl, { method:'PUT', headers:{ 'Content-Type': docFile.type || 'application/octet-stream' }, body:docFile });
+      }
+      setMsg(`NGO registered (${ngoId}). Ask an admin to verify it, then re-login to refresh linked NGO.`);
+    } catch(e){ setErr(e.message);}
+  };
   return <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={submit}>
     <input className="input" placeholder="NGO name" value={form.name} onChange={set('name')} required />
     <input className="input" placeholder="Region" value={form.region} onChange={set('region')} required />
@@ -36,6 +48,7 @@ function NgoRegisterForm() {
     <input className="input" placeholder="Longitude" value={form.longitude} onChange={set('longitude')} />
     <input className="input" placeholder="Coverage radius (km)" value={form.coverageRadiusKm} onChange={set('coverageRadiusKm')} />
     <input className="input" placeholder="Categories (comma separated)" value={form.categories} onChange={set('categories')} />
+    <div className="sm:col-span-2"><label className="label">Verification documents</label><input className="input" type="file" accept=".pdf,.png,.jpg,.jpeg,image/*,application/pdf" onChange={e=>setDocFile(e.target.files?.[0]||null)} /></div>
     {msg && <p className="text-sm text-emerald-400 sm:col-span-2">{msg}</p>}
     {err && <p className="text-sm text-rose-400 sm:col-span-2">{err}</p>}
     <button className="btn-primary sm:col-span-2">Register NGO</button>

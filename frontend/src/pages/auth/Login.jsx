@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 export default function Login() {
   const { login } = useAuth(); const nav = useNavigate();
   const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
-  const submit = async (e)=>{ e.preventDefault(); setErr(''); setBusy(true); try { const user=await login(email,password); nav(user.role==='ADMIN'?'/admin':user.role==='NGO'?'/ngo':user.role==='VOLUNTEER'?'/volunteer':'/citizen'); } catch(e){ setErr(e.message); } finally{ setBusy(false);} };
+  const submit = async (e)=>{ e.preventDefault(); setErr(''); setBusy(true); try { const result=await login(email,password); if (result?.needsVerification) { setErr('Please verify your email before signing in.'); return; } const user=result; nav(user.role==='ADMIN'?'/admin':user.role==='NGO'?'/ngo':user.role==='VOLUNTEER'?'/volunteer':'/citizen'); } catch(e){ setErr(e.message); } finally{ setBusy(false);} };
   return (
     <div className="mx-auto mt-16 max-w-md card">
       <h1 className="text-2xl font-bold">Sign in to WarmthOS</h1>

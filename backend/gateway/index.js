@@ -8,11 +8,13 @@ import { correlationMiddleware } from './middleware/correlationId.js';
 import { stripIdentityHeaders } from './middleware/auth.middleware.js';
 import { createRateLimiter } from './middleware/rateLimiter.middleware.js';
 import { createGatewayRoutes } from './routes/gateway.routes.js';
+import { configureXRay, finalizeXRay } from './middleware/xray.js';
 
 export function createApp(customConfig = null) {
   const config = loadConfig(customConfig || {});
   const app = express();
   const rateLimiter = createRateLimiter(config);
+  const { xray } = configureXRay(app, 'warmthos-gateway');
 
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigin, credentials: true }));
@@ -30,6 +32,8 @@ export function createApp(customConfig = null) {
       error: { code: 'NOT_FOUND', message: `Route not found: ${req.method} ${req.originalUrl}` },
     });
   });
+
+  finalizeXRay(app, xray);
 
   return { app, config, rateLimiter };
 }

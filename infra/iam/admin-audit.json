@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan"], "Resource": ["arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/warmthos-audit-logs", "arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/warmthos-audit-logs/index/*"] },
+    { "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"], "Resource": "arn:aws:s3:::warmthos-*-audit-reports/*" },
+    { "Effect": "Allow", "Action": ["sqs:SendMessage"], "Resource": "arn:aws:sqs:${AWS_REGION}:${ACCOUNT_ID}:warmthos-notifications-queue" },
+    { "Effect": "Allow", "Action": ["states:SendTaskSuccess", "states:SendTaskFailure"], "Resource": "*" },
+    { "Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "arn:aws:logs:${AWS_REGION}:${ACCOUNT_ID}:log-group:/warmthos/${ENVIRONMENT}/admin-audit:*" },
+    { "Effect": "Allow", "Action": ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], "Resource": "*" }
+  ]
+}

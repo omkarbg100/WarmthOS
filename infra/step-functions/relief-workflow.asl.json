@@ -4,8 +4,14 @@
   "States": {
     "ValidateRequest": {
       "Type": "Task",
-      "Resource": "arn:aws:states:::lambda:invoke",
-      "Parameters": { "FunctionName.$": "$.validateLambdaArn", "Payload.$": "$" },
+      "Resource": "arn:aws:states:::http:invoke",
+      "Parameters": {
+        "ApiEndpoint.$": "States.Format('{}/internal/relief/validate-request', $.reliefBaseUrl)",
+        "Method": "POST",
+        "ConnectionArn.$": "$.connectionArn",
+        "Headers": { "content-type": "application/json", "x-internal-secret.$": "$.internalSecret" },
+        "RequestBody": { "requestId.$": "$.requestId" }
+      },
       "ResultPath": "$.validation",
       "Next": "AIAnalysis",
       "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
@@ -17,6 +23,7 @@
       "Parameters": {
         "ApiEndpoint.$": "States.Format('{}/api/ai/analyze-request', $.aiBaseUrl)",
         "Method": "POST",
+        "ConnectionArn.$": "$.connectionArn",
         "Headers": { "content-type": "application/json", "x-internal-secret.$": "$.internalSecret" },
         "RequestBody": { "requestId.$": "$.requestId" }
       },
@@ -27,10 +34,20 @@
     },
     "CheckInventory": {
       "Type": "Task",
-      "Resource": "arn:aws:states:::lambda:invoke",
-      "Parameters": { "FunctionName.$": "$.inventoryLambdaArn", "Payload.$": "$" },
+      "Resource": "arn:aws:states:::http:invoke",
+      "Parameters": {
+        "ApiEndpoint.$": "States.Format('{}/internal/relief/check-inventory', $.reliefBaseUrl)",
+        "Method": "POST",
+        "ConnectionArn.$": "$.connectionArn",
+        "Headers": { "content-type": "application/json", "x-internal-secret.$": "$.internalSecret" },
+        "RequestBody": {
+          "requestId.$": "$.requestId",
+          "recommendation.$": "$.recommendation"
+        }
+      },
       "ResultPath": "$.inventory",
       "Next": "HumanApproval",
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
       "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
     },
     "HumanApproval": {
@@ -42,7 +59,8 @@
           "type": "HUMAN_APPROVAL_REQUIRED",
           "requestId.$": "$.requestId",
           "taskToken.$": "$$.Task.Token",
-          "recommendation.$": "$.recommendation"
+          "recommendation.$": "$.recommendation",
+          "inventory.$": "$.inventory"
         }
       },
       "ResultPath": "$.approval",
@@ -55,11 +73,13 @@
       "Parameters": {
         "ApiEndpoint.$": "States.Format('{}/internal/relief/approve', $.reliefBaseUrl)",
         "Method": "POST",
+        "ConnectionArn.$": "$.connectionArn",
         "Headers": { "content-type": "application/json", "x-internal-secret.$": "$.internalSecret" },
         "RequestBody": {
           "requestId.$": "$.requestId",
           "ngoId.$": "$.approval.ngoId",
           "volunteerId.$": "$.approval.volunteerId",
+          "volunteerName.$": "$.approval.volunteerName",
           "actorId": "step-functions"
         }
       },
