@@ -1,0 +1,90 @@
+{
+  "Comment": "WarmthOS relief workflow: validate -> AI analysis -> inventory check -> human approval -> assign -> notify",
+  "StartAt": "ValidateRequest",
+  "States": {
+    "ValidateRequest": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName.$": "$.validateLambdaArn", "Payload.$": "$" },
+      "ResultPath": "$.validation",
+      "Next": "AIAnalysis",
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
+    },
+    "AIAnalysis": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::http:invoke",
+      "Parameters": {
+        "ApiEndpoint.$": "States.Format('{}/api/ai/analyze-request', $.aiBaseUrl)",
+        "Method": "POST",
+        "Headers": { "content-type": "application/json", "x-internal-secret.$": "$.internalSecret" },
+        "RequestBody": { "requestId.$": "$.requestId" }
+      },
+      "ResultPath": "$.recommendation",
+      "Next": "CheckInventory",
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 3, "MaxAttempts": 2, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
+    },
+    "CheckInventory": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName.$": "$.inventoryLambdaArn", "Payload.$": "$" },
+      "ResultPath": "$.inventory",
+      "Next": "HumanApproval",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
+    },
+    "HumanApproval": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "Parameters": {
+        "QueueUrl.$": "$.workflowEventsQueueUrl",
+        "MessageBody": {
+          "type": "HUMAN_APPROVAL_REQUIRED",
+          "requestId.$": "$.requestId",
+          "taskToken.$": "$$.Task.Token",
+          "recommendation.$": "$.recommendation"
+        }
+      },
+      "ResultPath": "$.approval",
+      "Next": "AssignResources",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
+    },
+    "AssignResources": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::http:invoke",
+      "Parameters": {
+        "ApiEndpoint.$": "States.Format('{}/internal/relief/approve', $.reliefBaseUrl)",
+        "Method": "POST",
+        "Headers": { "content-type": "application/json", "x-internal-secret.$": "$.internalSecret" },
+        "RequestBody": {
+          "requestId.$": "$.requestId",
+          "ngoId.$": "$.approval.ngoId",
+          "volunteerId.$": "$.approval.volunteerId",
+          "actorId": "step-functions"
+        }
+      },
+      "ResultPath": "$.assignment",
+      "Next": "SendNotification",
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "NotifyFailure", "ResultPath": "$.error" }]
+    },
+    "SendNotification": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Parameters": {
+        "QueueUrl.$": "$.notificationsQueueUrl",
+        "MessageBody": { "event": "REQUEST_APPROVED", "requestId.$": "$.requestId", "message": "Relief request approved and assigned" }
+      },
+      "End": true
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Parameters": {
+        "QueueUrl.$": "$.notificationsQueueUrl",
+        "MessageBody": { "event": "WORKFLOW_FAILED", "requestId.$": "$.requestId", "message": "Relief workflow failed; manual review required" }
+      },
+      "End": true
+    }
+  }
+}

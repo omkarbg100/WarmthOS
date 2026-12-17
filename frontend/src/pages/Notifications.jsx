@@ -1,0 +1,28 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '../config/api';
+
+export default function Notifications() {
+  const qc = useQueryClient();
+  const { data, isLoading, error } = useQuery({ queryKey:['notifications'], queryFn: async()=> (await api.get('/notifications')).data.notifications });
+  const mark = useMutation({ mutationFn: async(id)=> api.patch(`/notifications/${id}/read`), onSuccess: ()=>qc.invalidateQueries({queryKey:['notifications']}) });
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">Notifications</h1>
+      {isLoading && <p className="text-slate-400">Loading...</p>}
+      {error && <p className="text-rose-400">{error.message}</p>}
+      <div className="space-y-3">
+        {(data||[]).length===0 && <div className="card text-slate-400">No notifications yet.</div>}
+        {(data||[]).map(n => (
+          <div key={n.notificationId} className={`card flex items-start justify-between gap-4 ${n.read?'opacity-70':''}`}>
+            <div>
+              <div className="flex items-center gap-2"><span className="font-semibold">{n.event}</span>{!n.read && <span className="rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">new</span>}</div>
+              <p className="mt-1 text-sm text-slate-300">{n.message}</p>
+              <p className="mt-1 text-xs text-slate-500">{n.createdAt}</p>
+            </div>
+            {!n.read && <button className="btn-secondary" onClick={()=>mark.mutate(n.notificationId)}>Mark read</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
