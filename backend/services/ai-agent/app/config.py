@@ -27,6 +27,14 @@ class Settings:
         self.auth_service_url = os.getenv("AUTH_SERVICE_URL", "http://localhost:3001")
         self.enable_xray = os.getenv("ENABLE_XRAY", "false").lower() == "true"
         self.log_level = os.getenv("LOG_LEVEL", "info")
+        # Guardrails, timeouts, retries, and prompt/tool size limits (P1 hardening).
+        self.bedrock_guardrail_id = os.getenv("BEDROCK_GUARDRAIL_ID", "")
+        self.bedrock_guardrail_version = os.getenv("BEDROCK_GUARDRAIL_VERSION", "")
+        self.request_timeout_seconds = float(os.getenv("AI_REQUEST_TIMEOUT_SECONDS", "20"))
+        self.connect_timeout_seconds = float(os.getenv("AI_CONNECT_TIMEOUT_SECONDS", "5"))
+        self.max_retries = int(os.getenv("AI_MAX_RETRIES", "2"))
+        self.max_prompt_chars = int(os.getenv("AI_MAX_PROMPT_CHARS", "1500"))
+        self.max_tool_output_chars = int(os.getenv("AI_MAX_TOOL_OUTPUT_CHARS", "4000"))
 
 
 settings = Settings()

@@ -77,3 +77,110 @@ def test_build_recommendation_deterministic():
     assert direct.priorityScore == agents._priority("HIGH", 3)
     assert direct.model == "mock-deterministic"
     assert direct.rankedNgos[0].ngoId == "ngo_1"
+
+
+def test_sanitize_strips_control_and_truncates():
+    raw = "hello\x00\x07   world\n\n" + "x" * 500
+    cleaned = agents._sanitize(raw, 20)
+    assert "\x00" not in cleaned and "\x07" not in cleaned
+    assert "  " not in cleaned
+    assert len(cleaned) == 20
+
+
+def test_approved_strands_tools_registers_read_only_tools():
+    def fake_tool(name=None, description=None):
+        def deco(fn):
+            fn.tool_name = name
+            return fn
+        return deco
+
+    registered = agents._approved_strands_tools(fake_tool)
+    assert [t.tool_name for t in registered] == [
+        "get_relief_request",
+        "get_regional_inventory",
+        "find_eligible_ngos",
+        "find_available_volunteers",
+    ]
+
+
+def test_refine_with_bedrock_uses_guardrail_and_replaces_reasoning(monkeypatch):
+    import io
+    import json
+    import sys
+    import types
+
+    seen = {}
+
+    class Client:
+        def invoke_model(self, **kwargs):
+            seen.update(kwargs)
+            payload = {
+                "content": [{"type": "text", "text": "Grounded, human-readable reason."}],
+                "usage": {"input_tokens": 12, "output_tokens": 6},
+            }
+            return {"body": io.BytesIO(json.dumps(payload).encode())}
+
+    fake_boto3 = types.SimpleNamespace(client=lambda *a, **k: Client())
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+    monkeypatch.setattr(settings, "bedrock_guardrail_id", "gr-123")
+    monkeypatch.setattr(settings, "bedrock_guardrail_version", "1")
+
+    rec = agents.build_recommendation(_sample_request(), {"totals": {}}, [], [])
+    out = __import__("asyncio").run(agents._refine_with_bedrock(rec))
+    assert out.reasoning == "Grounded, human-readable reason."
+    assert out.model == settings.bedrock_model_id
+    assert seen["guardrailIdentifier"] == "gr-123"
+    assert seen["guardrailVersion"] == "1"
+
+
+def test_refine_with_bedrock_falls_back_on_error(monkeypatch):
+    import sys
+    import types
+
+    class Client:
+        def invoke_model(self, **kwargs):
+            raise RuntimeError("bedrock unavailable")
+
+    fake_boto3 = types.SimpleNamespace(client=lambda *a, **k: Client())
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+    rec = agents.build_recommendation(_sample_request(), {"totals": {}}, [], [])
+    out = __import__("asyncio").run(agents._refine_with_bedrock(rec))
+    assert out.model == "mock-fallback"
+
+
+def test_analyze_with_strands_degrades_when_strands_missing(monkeypatch):
+    async def fake_refine(rec):
+        rec.model = "refined"
+        return rec
+
+    monkeypatch.setattr(agents, "_refine_with_bedrock", fake_refine)
+    fallback = agents.build_recommendation(_sample_request(), {"totals": {}}, [], [])
+    out = __import__("asyncio").run(agents._analyze_with_strands("req_1", fallback))
+    assert out.model == "refined"
+    assert out.requestId == "req_1"
+
+
+def test_assistant_grounded_fallback(monkeypatch):
+    async def fake_inventory(_region, _category):
+        return {"totals": {"BLANKETS": {"available": 8, "reserved": 2}}}
+
+    async def fake_volunteers(_region):
+        return [{"volunteerId": "vol_1"}]
+
+    async def fake_ngos(_lat, _lon, _region, _category):
+        return [{"ngoId": "ngo_1"}]
+
+    monkeypatch.setattr(settings, "ai_mode", "mock")
+    monkeypatch.setattr(tools, "get_regional_inventory", fake_inventory)
+    monkeypatch.setattr(tools, "find_available_volunteers", fake_volunteers)
+    monkeypatch.setattr(tools, "find_eligible_ngos", fake_ngos)
+
+    resp = client.post(
+        "/api/ai/assistant",
+        json={"question": "How much stock?", "context": {"region": "Delhi", "category": "BLANKETS", "latitude": 28.6, "longitude": 77.2}},
+        headers={"x-internal-secret": "test-internal"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["model"] == "mock-deterministic"
+    assert "available=8" in body["answer"]

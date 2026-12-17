@@ -10,13 +10,24 @@ HEADERS = {
 }
 
 
+def _clip(value: Any) -> Any:
+    """Bound tool output so oversized untrusted text can't flood the LLM prompt."""
+    if isinstance(value, str):
+        return value[: settings.max_tool_output_chars]
+    if isinstance(value, list):
+        return [_clip(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _clip(item) for key, item in value.items()}
+    return value
+
+
 async def _get(url: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
             resp = await client.get(url, headers=HEADERS, params=params)
             if resp.status_code >= 400:
                 return None
-            return resp.json()
+            return _clip(resp.json())
     except Exception:  # noqa: BLE001 - tools must degrade gracefully
         return None
 

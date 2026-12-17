@@ -21,6 +21,7 @@ export default function VolunteerDashboard() {
               {a.status==='PICKED_UP' && <button className="btn-secondary" onClick={()=>setStatus.mutate({id:a.assignmentId,status:'IN_TRANSIT'})}>Mark in transit</button>}
               {a.status==='IN_TRANSIT' && <button className="btn-primary" onClick={()=>setStatus.mutate({id:a.assignmentId,status:'DELIVERED'})}>Mark delivered</button>}
               <label className="btn-secondary cursor-pointer">Upload proof<input type="file" className="hidden" accept="image/*" onChange={e=>e.target.files?.[0] && uploadProof(a.assignmentId, e.target.files[0])} /></label>
+              {!['DELIVERED','CANCELLED'].includes(a.status) && <button className="btn-secondary" onClick={()=>setStatus.mutate({id:a.assignmentId,status:'CANCELLED'})}>Cancel assignment</button>}
             </div>
           </div>
         ))}

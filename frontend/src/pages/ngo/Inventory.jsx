@@ -7,7 +7,7 @@ export default function Inventory() {
   const { user } = useAuth(); const ngoId = user?.ngoIds?.[0];
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey:['inv',ngoId], queryFn: async()=> (await api.get(`/relief/inventory/${ngoId}`)).data.items, enabled: !!ngoId });
-  const [form,setForm]=useState({ category:'BLANKETS', availableQuantity:10 });
+  const [form,setForm]=useState({ category:'BLANKETS', availableQuantity:10, mode:'ADD' });
   const [msg,setMsg]=useState(''); const [err,setErr]=useState('');
   const save = useMutation({ mutationFn: async()=> api.post(`/relief/inventory/${ngoId}`, { ...form, availableQuantity:Number(form.availableQuantity), region: user?.region||'Delhi' }), onSuccess:()=>{ qc.invalidateQueries({queryKey:['inv',ngoId]}); setMsg('Inventory saved'); setErr(''); }, onError:(e)=>{setErr(e.message); setMsg('');} });
   return (
@@ -16,11 +16,16 @@ export default function Inventory() {
       {!ngoId && <div className="card text-amber-300">Link an NGO profile first.</div>}
       <div className="card">
         <h2 className="font-semibold">Update stock</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <select className="input" value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['BLANKETS','CLOTHES','FOOD','MEDICINES','SHELTER'].map(x=><option key={x}>{x}</option>)}</select>
+          <select className="input" value={form.mode} onChange={e=>setForm({...form,mode:e.target.value})}>
+            <option value="ADD">Add to stock (restock)</option>
+            <option value="SET">Set exact available</option>
+          </select>
           <input className="input" type="number" min="0" value={form.availableQuantity} onChange={e=>setForm({...form,availableQuantity:e.target.value})} />
           <button className="btn-primary" onClick={()=>save.mutate()} disabled={!ngoId || save.isPending}>{save.isPending?'Saving...':'Save stock'}</button>
         </div>
+        <p className="mt-2 text-xs text-slate-400">Add mode increments available stock and preserves reserved units. Set mode overwrites available stock.</p>
         {msg && <p className="mt-2 text-sm text-emerald-400">{msg}</p>}
         {err && <p className="mt-2 text-sm text-rose-400">{err}</p>}
       </div>

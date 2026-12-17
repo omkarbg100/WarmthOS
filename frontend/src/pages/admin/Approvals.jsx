@@ -2,11 +2,18 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../config/api';
 
+function errorDetails(error) {
+  const details = error?.response?.data?.error?.details;
+  return Array.isArray(details) && details.length > 0 ? details : null;
+}
+
 export default function Approvals() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey:['pending-reqs'], queryFn: async()=> (await api.get('/relief/requests?status=PENDING_APPROVAL')).data.requests });
   const approve = useMutation({ mutationFn: async (p)=> api.post(`/admin/recommendations/${p.requestId}/approve`, p), onSuccess: ()=> qc.invalidateQueries({queryKey:['pending-reqs']}) });
   const reject = useMutation({ mutationFn: async ({requestId,reason})=> api.post(`/admin/recommendations/${requestId}/reject`, { requestId, reason }), onSuccess: ()=> qc.invalidateQueries({queryKey:['pending-reqs']}) });
+  const error = approve.error || reject.error;
+  const details = errorDetails(error);
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Human approval queue</h1>
@@ -14,15 +21,23 @@ export default function Approvals() {
         {(q.data||[]).map(r => <Row key={r.requestId} r={r} onApprove={(p)=>approve.mutate(p)} onReject={(p)=>reject.mutate(p)} busy={approve.isPending||reject.isPending} />)}
         {(q.data||[]).length===0 && <div className="card text-slate-400">No pending requests.</div>}
       </div>
-      {(approve.isError || reject.isError) && <p className="text-rose-400">{(approve.error||reject.error)?.message}</p>}
+      {error && (
+        <div className="card text-rose-400">
+          <p>{error.message}</p>
+          {details && <ul className="mt-2 space-y-1 text-sm">{details.map((d)=><li key={d.name}>[{d.passed === false ? 'FAILED' : 'ok'}] {d.name}: {d.reason || (d.passed ? 'passed' : 'failed')}</li>)}</ul>}
+        </div>
+      )}
       {approve.isSuccess && <p className="text-emerald-400">Approved and assigned.</p>}
     </div>
   );
 }
 
 function Row({ r, onApprove, onReject, busy }) {
-  const [ngoId,setNgoId]=useState(r.aiRecommendation?.rankedNgoIds?.[0] || '');
-  const [volunteerId,setVolunteerId]=useState('');
+  const ranked = r.aiRecommendation?.rankedNgoIds || [];
+  const volunteers = r.aiRecommendation?.candidateVolunteers || [];
+  const [ngoId,setNgoId]=useState(ranked[0] || '');
+  const [volunteerId,setVolunteerId]=useState(volunteers[0]?.volunteerId || '');
+  const [volunteerName,setVolunteerName]=useState(volunteers[0]?.name || '');
   const [reason,setReason]=useState('');
   return (
     <div className="card space-y-3">
@@ -30,10 +45,24 @@ function Row({ r, onApprove, onReject, busy }) {
       <p className="text-sm text-slate-300">{r.description}</p>
       <p className="text-xs text-slate-400">Request: {r.requestId} · Citizen: {r.citizenId}</p>
       {r.aiRecommendation && <p className="text-xs text-slate-400">AI: {r.aiRecommendation.reasoning}</p>}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <input className="input" placeholder="NGO ID" value={ngoId} onChange={e=>setNgoId(e.target.value)} />
-        <input className="input" placeholder="Volunteer ID (vol_<userId>)" value={volunteerId} onChange={e=>setVolunteerId(e.target.value)} />
-        <div className="flex gap-2"><button className="btn-primary" disabled={busy||!ngoId||!volunteerId} onClick={()=>onApprove({requestId:r.requestId, ngoId, volunteerId})}>Approve</button><button className="btn-secondary" disabled={busy} onClick={()=>onReject({requestId:r.requestId, reason})}>Reject</button></div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <select className="input" value={ngoId} onChange={e=>setNgoId(e.target.value)}>
+          {ranked.length === 0 && <option value="">NGO ID</option>}
+          {ranked.map((id)=><option key={id} value={id}>{id}</option>)}
+        </select>
+        {volunteers.length > 0 ? (
+          <select className="input" value={volunteerId} onChange={(e)=>{
+            const v = volunteers.find((x)=>x.volunteerId===e.target.value);
+            setVolunteerId(e.target.value); setVolunteerName(v?.name || '');
+          }}>
+            <option value="">Select volunteer</option>
+            {volunteers.map((v)=><option key={v.volunteerId} value={v.volunteerId}>{v.name || v.volunteerId}{v.distanceKm!=null?` · ${v.distanceKm}km`:''}</option>)}
+          </select>
+        ) : (
+          <input className="input" placeholder="Volunteer ID (vol_<userId>)" value={volunteerId} onChange={e=>setVolunteerId(e.target.value)} />
+        )}
+        <input className="input" placeholder="Volunteer name (optional)" value={volunteerName} onChange={e=>setVolunteerName(e.target.value)} />
+        <div className="flex gap-2"><button className="btn-primary" disabled={busy||!ngoId||!volunteerId} onClick={()=>onApprove({requestId:r.requestId, ngoId, volunteerId, volunteerName: volunteerName || undefined})}>Approve</button><button className="btn-secondary" disabled={busy} onClick={()=>onReject({requestId:r.requestId, reason})}>Reject</button></div>
       </div>
       <input className="input" placeholder="Rejection reason (optional)" value={reason} onChange={e=>setReason(e.target.value)} />
     </div>
