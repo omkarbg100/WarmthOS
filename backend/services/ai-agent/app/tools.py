@@ -1,0 +1,64 @@
+from typing import Any
+
+import httpx
+
+from .config import settings
+
+HEADERS = {
+    "content-type": "application/json",
+    "x-internal-secret": settings.internal_service_secret,
+}
+
+
+async def _get(url: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.get(url, headers=HEADERS, params=params)
+            if resp.status_code >= 400:
+                return None
+            return resp.json()
+    except Exception:  # noqa: BLE001 - tools must degrade gracefully
+        return None
+
+
+async def get_relief_request(request_id: str) -> dict[str, Any] | None:
+    data = await _get(f"{settings.relief_service_url}/internal/relief/requests/{request_id}")
+    return (data or {}).get("request")
+
+
+async def get_regional_inventory(region: str, category: str) -> dict[str, Any]:
+    data = await _get(
+        f"{settings.relief_service_url}/internal/relief/inventory/summary/regional",
+        {"region": region, "category": category},
+    )
+    return data or {"region": region, "category": category, "totals": {}, "items": []}
+
+
+async def find_eligible_ngos(
+    latitude: float | None,
+    longitude: float | None,
+    region: str,
+    category: str,
+) -> list[dict[str, Any]]:
+    if latitude is None or longitude is None:
+        return []
+    data = await _get(
+        f"{settings.auth_service_url}/internal/auth/ngos/nearby",
+        {
+            "latitude": latitude,
+            "longitude": longitude,
+            "region": region,
+            "category": category,
+            "radiusKm": 100,
+            "status": "VERIFIED",
+        },
+    )
+    return (data or {}).get("ngos", [])
+
+
+async def find_available_volunteers(region: str) -> list[dict[str, Any]]:
+    data = await _get(
+        f"{settings.auth_service_url}/internal/auth/volunteers",
+        {"region": region, "availability": "AVAILABLE"},
+    )
+    return (data or {}).get("volunteers", [])

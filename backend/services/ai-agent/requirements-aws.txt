@@ -1,0 +1,3 @@
+-r requirements.txt
+strands-agents
+aws-xray-sdk==2.14.0
