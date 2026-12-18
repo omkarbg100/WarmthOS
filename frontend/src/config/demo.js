@@ -25,7 +25,12 @@ const DEMO_ACCOUNTS = [
   },
 ];
 
-export const demoAccounts = DEMO_ACCOUNTS.filter((account) => account.email && account.password);
+export const demoAccounts = DEMO_ACCOUNTS.map((account) => ({
+  ...account,
+  configured: Boolean(account.email && account.password),
+}));
+
+export const hasConfiguredDemoAccounts = demoAccounts.some((account) => account.configured);
 
 export function roleHomePath(role) {
   if (role === 'ADMIN') return '/admin';

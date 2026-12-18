@@ -77,6 +77,15 @@ export const assignmentStatusSchema = z.object({
   status: z.enum(ASSIGNMENT_STATUSES),
 });
 
+export const requestIdParamsSchema = z.object({
+  requestId: z.string().trim().min(1),
+});
+
+export const boardQuerySchema = z.object({
+  region: z.string().trim().max(100).optional(),
+  category: z.enum(CATEGORIES).optional(),
+});
+
 export const createAssignmentSchema = z.object({
   requestId: z.string().min(1),
   ngoId: z.string().min(1),

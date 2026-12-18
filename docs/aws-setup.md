@@ -103,11 +103,12 @@ caching rules. Verify the plan with
 
 ## 3. Prepare demo users
 
-The login page shows a **Demo access** button for each role when both the
-role's email and password are configured in the frontend environment.
+The login page always shows a **Demo login** box with a button for each role;
+a button is enabled when both the role's email and password are configured in
+the frontend environment.
 
-For local mode, create demo users in DynamoDB (for example through the
-register flow or your own seed script) with these roles:
+For local mode, `infra/localstack/init-aws.sh` seeds demo users in DynamoDB
+and `.env.example` contains the matching credentials for these roles:
 
 | Role | Login destination |
 |---|---|
@@ -129,17 +130,19 @@ administrator credentials.
 
 ## 4. Configure `.env` for local runs
 
-Copy `.env.example` to `.env` and add the demo credentials:
+Copy `.env.example` to `.env`. It already includes the local demo credentials
+for the LocalStack-seeded accounts (`demo.*@warmthos.local`). Replace the
+values if you seed or use different accounts:
 
 ```dotenv
-VITE_DEMO_CITIZEN_EMAIL=citizen-demo@example.com
-VITE_DEMO_CITIZEN_PASSWORD=...
-VITE_DEMO_NGO_EMAIL=ngo-demo@example.com
-VITE_DEMO_NGO_PASSWORD=...
-VITE_DEMO_VOLUNTEER_EMAIL=volunteer-demo@example.com
-VITE_DEMO_VOLUNTEER_PASSWORD=...
-VITE_DEMO_ADMIN_EMAIL=admin-demo@example.com
-VITE_DEMO_ADMIN_PASSWORD=...
+VITE_DEMO_CITIZEN_EMAIL=demo.citizen@warmthos.local
+VITE_DEMO_CITIZEN_PASSWORD=<demo-password>
+VITE_DEMO_NGO_EMAIL=demo.ngo@warmthos.local
+VITE_DEMO_NGO_PASSWORD=<demo-password>
+VITE_DEMO_VOLUNTEER_EMAIL=demo.volunteer@warmthos.local
+VITE_DEMO_VOLUNTEER_PASSWORD=<demo-password>
+VITE_DEMO_ADMIN_EMAIL=demo.admin@warmthos.local
+VITE_DEMO_ADMIN_PASSWORD=<demo-password>
 ```
 
 Vite reads root `.env` in development; Docker Compose passes the same values
@@ -218,7 +221,7 @@ frontend with `VITE_API_BASE_URL=https://<cloudfront-domain>/api`, syncs
   and that the browser is using the CloudFront URL, not the ALB URL directly.
 - **Login fails after Cognito sign-in:** confirm the Cognito account is
   confirmed and the backend can reach Cognito/DynamoDB from the ECS tasks.
-- **Demo buttons missing:** both `VITE_DEMO_<ROLE>_EMAIL` and
+- **Demo buttons disabled:** both `VITE_DEMO_<ROLE>_EMAIL` and
   `VITE_DEMO_<ROLE>_PASSWORD` must be set at frontend build time; rebuild
   the frontend after changing them.
 - **AI analysis fails:** confirm `AI_MODE=bedrock`, Bedrock model access in

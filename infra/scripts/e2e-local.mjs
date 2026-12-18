@@ -30,12 +30,12 @@ async function main() {
   console.log('2) Register NGO + volunteer profile');
   const ngo = await req('POST','/auth/ngos', { name:'Delhi Warm Hands', region:'Delhi', latitude:28.6139, longitude:77.209, coverageRadiusKm:30, categories:['BLANKETS','FOOD','CLOTHES'] }, nTok);
   const ngoId = ngo.ngo.ngoId;
+  if (!ngo.user?.ngoIds?.includes(ngoId)) throw new Error('NGO registration did not update linked NGO ids');
   console.log('  ngoId=', ngoId);
   const vol = await req('POST','/auth/volunteers/profile', { name:'Volunteer One', region:'Delhi', latitude:28.62, longitude:77.21, availability:'AVAILABLE' }, vTok);
   console.log('  volunteerId=', vol.volunteer.volunteerId);
-  // re-login NGO to refresh ngoIds claim
-  const ngoLogin = await req('POST','/auth/login',{ email: ngoUser.user.email, password:'password123' });
-  const nTok2 = ngoLogin.token;
+  const ngoLogin = ngo.token ? null : await req('POST','/auth/login',{ email: ngoUser.user.email, password:'password123' });
+  const nTok2 = ngo.token || ngoLogin.token;
 
   console.log('3) Admin verifies NGO');
   await req('POST', `/admin/ngos/${ngoId}/verify`, { status:'VERIFIED' }, aTok);

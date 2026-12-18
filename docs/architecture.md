@@ -83,15 +83,24 @@ CloudFront (default HTTPS domain, Terraform-managed)
    `urgency`, `priorityScore`, `reasoning`, `rankedNgos`,
    `candidateVolunteers`, `model`). The API re-validates and stores it; the
    request moves to `PENDING_APPROVAL`.
-4. **Human approval.** Admin or authorized NGO reviews recommendations and
-   matching checks, then approves or rejects. Approval re-validates
-   eligibility, inventory, and volunteer availability, atomically reserves
-   inventory, creates an assignment, writes audit events, and emits in-app
-   notifications.
-5. **Fulfillment.** The assigned volunteer progresses the assignment through
-   `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED` (or `CANCELLED`), uploads
-   proof to S3, and the API updates request status, inventory, notifications,
-   and audit records.
+4. **Human approval or open for claim.** An admin or authorized NGO reviews
+   recommendations and matching checks, then either approves/rejects directly
+   or opens the bundle for claim. Direct approval re-validates eligibility,
+   inventory, and volunteer availability, reserves inventory once, and creates
+   an assignment. Opening for claim validates NGO eligibility/inventory
+   without requiring a volunteer, reserves stock once, stores an `openToken`,
+   and moves the request to `OPEN_FOR_CLAIM`. A verified NGO may withdraw its
+   open bundle (returning it to `PENDING_APPROVAL` and releasing stock).
+5. **Volunteer claim and fulfillment.** An available volunteer with a profile
+   claims an `OPEN_FOR_CLAIM` bundle atomically (`OPEN_FOR_CLAIM → ASSIGNED`),
+   then progresses the assignment through `ASSIGNED → PICKED_UP → IN_TRANSIT →
+   DELIVERED` (or `CANCELLED`), uploads proof to S3, and the API updates
+   request status, inventory, notifications, and audit records.
+6. **Live board.** The protected `/drives` frontend page (Blanket Run) polls
+   `GET /api/relief/blanket-run` for safe operational data: aggregated stock,
+   open needs, pending demand, and claimed pickups with progress-event-based
+   at-risk flags and read-only backup suggestions. Static drive history moved
+   to the public `/past-drives` page.
 6. **Notifications and audits.** In-process notifications are written to
    DynamoDB; audit records are append-only and can be exported to S3 as JSON
    or CSV.
@@ -102,8 +111,8 @@ operations rather than managed workflow orchestration.
 
 ## 4. Status and domain values
 
-- Request statuses: `SUBMITTED`, `PENDING_APPROVAL`, `ASSIGNED`, `IN_TRANSIT`,
-  `DELIVERED`, `REJECTED`, `CANCELLED`.
+- Request statuses: `SUBMITTED`, `PENDING_APPROVAL`, `OPEN_FOR_CLAIM`,
+  `ASSIGNED`, `IN_TRANSIT`, `DELIVERED`, `REJECTED`, `CANCELLED`.
 - Assignment statuses: `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`,
   `CANCELLED`.
 - NGO verification: `PENDING`, `VERIFIED`, `REJECTED`.
@@ -121,7 +130,11 @@ operations rather than managed workflow orchestration.
 - Internal API and AI calls require `x-internal-secret`. The API strips
   client-supplied identity headers before injecting verified identity.
 - AI tools are read-only; recommendations are re-validated by the backend and
-  require human approval before assignment.
+  require human approval or open-for-claim before assignment.
+- Blanket Run board responses use safe DTOs (no citizen identity/contact,
+  descriptions, exact coordinates, open tokens, or other volunteers' IDs) and
+  enforce role/NGO-verification checks; actions remain scoped to the owning
+  verified NGO or admins, and claims to the assigned volunteer.
 - S3 buckets are private; uploads use presigned URLs. DynamoDB tables use
   server-side encryption and point-in-time recovery.
 - Secrets live in Secrets Manager (AWS) or local placeholders; `.env` and real

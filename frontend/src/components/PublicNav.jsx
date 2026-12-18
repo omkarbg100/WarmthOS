@@ -7,7 +7,7 @@ const links = [
   ['/', 'Home'],
   ['/about', 'About'],
   ['/work', 'What We Do'],
-  ['/drives', 'Past Drives'],
+  ['/past-drives', 'Past Drives'],
   ['/memories', 'Memories'],
   ['/network', 'Our Network'],
 ];

@@ -22,6 +22,7 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
   const recommendationService = reliefServices.recommendationService;
   const approvalService = reliefServices.approvalService;
   const inventoryService = reliefServices.inventoryService;
+  const blanketRunService = reliefServices.blanketRunService;
 
   const notify = async (body) => {
     try {
@@ -101,7 +102,25 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
       const requests = await requestService.listByStatus('PENDING_APPROVAL');
       if (actor?.role !== 'NGO') return requests;
       const scope = actorNgoIds(actor);
-      return requests.filter((r) => (r.aiRecommendation?.rankedNgoIds || []).some((id) => scope.includes(id)));
+      const scoped = await Promise.all(requests.map(async (request) => {
+        const stored = await recommendationService.listByRequest(request.requestId).catch(() => []);
+        const ranked = new Set([
+          ...(request.aiRecommendation?.rankedNgoIds || []),
+          ...stored.map((recommendation) => recommendation.ngoId),
+        ].filter(Boolean));
+        return { request, ranked };
+      }));
+      return scoped
+        .filter(({ ranked }) => [...ranked].some((id) => scope.includes(id)))
+        .map(({ request }) => request);
+    },
+    async openForClaim(input, actor) {
+      await assertNgoScope(actor, input.ngoId);
+      return blanketRunService.openForClaim({
+        requestId: input.requestId,
+        ngoId: input.ngoId,
+        actor,
+      });
     },
     async approve(input, actor) {
       await assertNgoScope(actor, input.ngoId);
@@ -177,7 +196,7 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
       return { checked: pending.length, breached: breached.length, slaMinutes, windowMinutes, requests: breached };
     },
     async overview() {
-      const requestStatuses = ['SUBMITTED', 'PENDING_APPROVAL', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'REJECTED', 'CANCELLED'];
+      const requestStatuses = ['SUBMITTED', 'PENDING_APPROVAL', 'OPEN_FOR_CLAIM', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'REJECTED', 'CANCELLED'];
       const threshold = Number(config.lowInventoryThreshold ?? 5);
       const [byStatus, pendingNgos, verifiedNgos, inventory, recent] = await Promise.all([
         Promise.all(requestStatuses.map((status) =>
@@ -213,6 +232,7 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
       const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
       return {
         pending: counts.PENDING_APPROVAL || 0,
+        openForClaim: counts.OPEN_FOR_CLAIM || 0,
         submitted: counts.SUBMITTED || 0,
         assigned: counts.ASSIGNED || 0,
         inTransit: counts.IN_TRANSIT || 0,

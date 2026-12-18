@@ -24,6 +24,9 @@ no longer part of the running stack.
 - Volunteer registration and task assignment.
 - AI-powered request classification and prioritisation.
 - Resource and inventory management.
+- Protected Blanket Run live board for verified NGOs, volunteers, and admins
+  (open-for-claim bundles, safe stock/demand signals, atomic volunteer claims,
+  at-risk pickup suggestions), with static history at `/past-drives`.
 - Location-based relief coordination.
 - Real-time status updates and notifications.
 - Administrative approval and audit tracking.

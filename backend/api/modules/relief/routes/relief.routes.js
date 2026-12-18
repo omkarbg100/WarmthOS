@@ -7,6 +7,8 @@ import {
   approvalSchema,
   rejectSchema,
   assignmentStatusSchema,
+  requestIdParamsSchema,
+  boardQuerySchema,
   parse,
 } from '../validators/reliefValidator.js';
 import { asyncHandler, identity, requireUser, internalOnly, httpError } from '../lib/http.js';
@@ -18,9 +20,41 @@ export function createReliefRoutes({ config, services }) {
     recommendationService,
     assignmentService,
     approvalService,
+    blanketRunService,
   } = services;
   const router = express.Router();
   const internal = internalOnly(config);
+
+  // ── Blanket Run live board ────────────────────────────────────────────────
+  router.get(
+    '/api/relief/blanket-run',
+    identity,
+    requireUser,
+    asyncHandler(async (req, res) => {
+      const query = parse(boardQuerySchema, req.query);
+      res.json(await blanketRunService.getBoard(req.user, query));
+    }),
+  );
+
+  router.post(
+    '/api/relief/blanket-run/:requestId/claim',
+    identity,
+    requireUser,
+    asyncHandler(async (req, res) => {
+      const { requestId } = parse(requestIdParamsSchema, req.params);
+      res.json(await blanketRunService.claim(requestId, req.user));
+    }),
+  );
+
+  router.post(
+    '/api/relief/blanket-run/:requestId/withdraw',
+    identity,
+    requireUser,
+    asyncHandler(async (req, res) => {
+      const { requestId } = parse(requestIdParamsSchema, req.params);
+      res.json(await blanketRunService.withdraw(requestId, req.user));
+    }),
+  );
 
   // ── Requests ───────────────────────────────────────────────────────────────
   router.post(

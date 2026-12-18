@@ -28,29 +28,58 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const logout = () => {
+    setToken(''); setUser(null); setAuthToken(null); localStorage.removeItem(STORAGE_KEY);
+    if (isCognitoMode) { authApi().then(({ signOut }) => signOut()).catch(() => {}); }
+  };
+
   useEffect(() => {
+    let active = true;
+    let storedToken = '';
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.token) {
-          setToken(parsed.token);
+          storedToken = parsed.token;
           setAuthToken(parsed.token);
+          setToken(parsed.token);
           setUser(parsed.user || null);
         }
       }
     } catch {}
-    setLoading(false);
+    if (!storedToken) {
+      setLoading(false);
+      return undefined;
+    }
+    api.post('/auth/refresh').then(({ data }) => {
+      if (!active) return;
+      const nextToken = data.token || storedToken;
+      setAuthToken(nextToken);
+      setToken(nextToken);
+      setUser(data.user || null);
+      persist(nextToken, data.user || null);
+    }).catch(() => {
+      if (active) logout();
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!token) { setLoading(false); return; }
-    setAuthToken(token);
-    api.get('/auth/me').then((r) => {
-      setUser(r.data.user); persist(token, r.data.user);
-    }).catch(() => { logout(); }).finally(()=>setLoading(false));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  async function refreshSession() {
+    const { data } = await api.post('/auth/refresh');
+    const stored = (() => {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}').token || ''; } catch { return ''; }
+    })();
+    const nextToken = data.token || token || stored;
+    if (nextToken) setAuthToken(nextToken);
+    setToken(nextToken || '');
+    setUser(data.user || null);
+    if (nextToken && data.user) persist(nextToken, data.user);
+    return data.user;
+  }
 
   async function applyCognitoSession(session, profileHints = {}) {
     const idToken = session?.tokens?.idToken?.toString();
@@ -111,13 +140,8 @@ export function AuthProvider({ children }) {
     return data;
   };
 
-  const logout = () => {
-    setToken(''); setUser(null); setAuthToken(null); localStorage.removeItem(STORAGE_KEY);
-    if (isCognitoMode) { authApi().then(({ signOut }) => signOut()).catch(() => {}); }
-  };
-
   const value = useMemo(
-    () => ({ token, user, loading, login, register, logout, isAuthed: !!token && !!user, authMode: isCognitoMode ? 'aws' : 'local' }),
+    () => ({ token, user, loading, login, register, logout, refreshSession, isAuthed: !!token && !!user, authMode: isCognitoMode ? 'aws' : 'local' }),
     [token, user, loading],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

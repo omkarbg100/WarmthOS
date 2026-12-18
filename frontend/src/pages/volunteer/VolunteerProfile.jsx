@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 
@@ -11,7 +12,10 @@ export default function VolunteerProfile() {
   const setAvailability=async(a)=>{ try{ await api.patch('/auth/volunteers/availability',{availability:a}); setMsg('Availability set to '+a);} catch(e){ setErr(e.message);} };
   return (
     <div className="max-w-2xl space-y-5">
-      <h1 className="text-2xl font-bold">Volunteer profile</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Volunteer profile</h1>
+        <Link to="/drives" className="btn-secondary">Open Blanket Run board</Link>
+      </div>
       <div className="card">
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={save}>
           <input className="input" placeholder="Name" value={form.name} onChange={set('name')} required />

@@ -6,6 +6,8 @@ services:
     environment:
       - SERVICES=dynamodb,s3,secretsmanager
       - AWS_DEFAULT_REGION=${AWS_REGION:-us-east-1}
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
       - DEBUG=0
     volumes:
       - localstack-data:/var/lib/localstack

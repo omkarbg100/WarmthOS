@@ -44,12 +44,25 @@ export function createApprovalService({
         }
       : null;
 
-    const assignment = await assignmentService.create(request, {
-      ngoId,
-      volunteerId,
-      volunteerName,
-      pickup,
-    });
+    const stockMeta = { actorId, requestId, region: request.region };
+    let assignment;
+    try {
+      assignment = await assignmentService.create(request, {
+        ngoId,
+        volunteerId,
+        volunteerName,
+        pickup,
+        expectedStatuses: APPROVABLE,
+      });
+    } catch (err) {
+      await inventoryService
+        .release(ngoId, request.assistanceType, request.quantity, stockMeta)
+        .catch((releaseErr) => logger.warn('Approval inventory release failed', {
+          error: releaseErr.message,
+          requestId,
+        }));
+      throw err;
+    }
 
     await requests.update(requestId, {
       aiRecommendation: {

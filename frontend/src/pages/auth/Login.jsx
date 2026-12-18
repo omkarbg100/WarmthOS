@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { demoAccounts, roleHomePath } from '../../config/demo';
+import { demoAccounts, hasConfiguredDemoAccounts, roleHomePath } from '../../config/demo';
 import PublicNav from '../../components/PublicNav';
 
 export default function Login() {
@@ -10,6 +10,10 @@ export default function Login() {
   const [demoBusy,setDemoBusy]=useState('');
   const submit = async (e)=>{ e.preventDefault(); setErr(''); setBusy(true); try { const user=await login(email,password); nav(roleHomePath(user.role)); } catch(e){ setErr(e.message); } finally{ setBusy(false);} };
   const demoLogin = async (account)=>{
+    if (!account.configured) {
+      setErr(`Set VITE_DEMO_${account.role}_EMAIL and VITE_DEMO_${account.role}_PASSWORD in .env, then rebuild the frontend.`);
+      return;
+    }
     setErr(''); setBusy(true); setDemoBusy(account.role);
     try { const user=await login(account.email, account.password); nav(roleHomePath(user.role)); }
     catch(e){ setErr(e.message || `${account.label} demo login failed`); }
@@ -42,25 +46,30 @@ export default function Login() {
               {err && <p className="text-sm text-rose-400">{err}</p>}
               <button className="btn-primary w-full" disabled={busy}>{busy?'Signing in...':'Sign in'}</button>
             </form>
-            {demoAccounts.length > 0 && (
-              <div className="mt-6 border-t border-slate-800 pt-4">
-                <p className="text-sm font-medium text-slate-300">Demo access</p>
-                <p className="mt-1 text-xs text-slate-500">Sign in with a configured demo account for each role.</p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {demoAccounts.map((account) => (
-                    <button
-                      key={account.role}
-                      type="button"
-                      className="btn-secondary"
-                      disabled={busy}
-                      onClick={() => demoLogin(account)}
-                    >
-                      {demoBusy === account.role ? 'Signing in...' : `${account.label} demo`}
-                    </button>
-                  ))}
-                </div>
+            <div className="mt-6 rounded-2xl border border-amber-400/25 bg-amber-400/5 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-amber-200">Demo login</p>
+                <span className="text-[10px] uppercase tracking-wider text-amber-300/70">.env powered</span>
               </div>
-            )}
+              <p className="mt-1 text-xs text-slate-400">Choose a role to sign in with the demo email and password from .env.</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {demoAccounts.map((account) => (
+                  <button
+                    key={account.role}
+                    type="button"
+                    className="btn-secondary"
+                    disabled={busy || !account.configured}
+                    title={account.configured ? '' : `Set VITE_DEMO_${account.role}_EMAIL and VITE_DEMO_${account.role}_PASSWORD in .env`}
+                    onClick={() => demoLogin(account)}
+                  >
+                    {demoBusy === account.role ? 'Signing in...' : `Demo login as ${account.label}`}
+                  </button>
+                ))}
+              </div>
+              {!hasConfiguredDemoAccounts && (
+                <p className="mt-2 text-xs text-slate-500">Add VITE_DEMO_*_EMAIL and VITE_DEMO_*_PASSWORD to .env, then rebuild.</p>
+              )}
+            </div>
             <p className="mt-4 text-sm text-slate-400">No account? <Link className="text-amber-300 underline" to="/register">Register</Link></p>
           </div>
         </div>

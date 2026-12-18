@@ -26,14 +26,19 @@ export function createMatchingValidationService({ config, repositories, serviceC
     }
   }
 
-  async function validate(request, { ngoId, volunteerId }) {
+  async function validate(request, {
+    ngoId,
+    volunteerId,
+    requireVolunteer = true,
+    allowedStatuses = APPROVABLE_REQUEST_STATES,
+  }) {
     const checks = [];
     let ngo = null;
     let distanceKm = null;
 
     checks.push({
       name: 'request_eligible',
-      passed: APPROVABLE_REQUEST_STATES.includes(request.status) && Number(request.quantity) > 0,
+      passed: allowedStatuses.includes(request.status) && Number(request.quantity) > 0,
       detail: `status=${request.status} quantity=${request.quantity}`,
     });
 
@@ -87,7 +92,7 @@ export function createMatchingValidationService({ config, repositories, serviceC
         volunteerDetail = `${volunteerId}: volunteer check failed (${err.message})`;
       }
       checks.push({ name: 'volunteer_available', passed: volunteerAvailable, detail: volunteerDetail });
-    } else {
+    } else if (requireVolunteer) {
       checks.push({ name: 'volunteer_available', passed: false, detail: 'No volunteer selected' });
     }
 

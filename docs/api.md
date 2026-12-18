@@ -25,8 +25,10 @@ CORS `CORS_ORIGIN`. Client-supplied `x-user-*`, `x-internal-secret`,
 
 Codes include `UNAUTHORIZED`, `INVALID_TOKEN`, `FORBIDDEN`, `NOT_FOUND`,
 `VALIDATION_ERROR`, `VALIDATION_FAILED`, `INSUFFICIENT_STOCK`,
-`INVALID_STATE`, `REQUEST_NOT_FOUND`, `NGO_NOT_FOUND`, `EMAIL_EXISTS`,
-`RATE_LIMITED`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`. `422
+`INVALID_STATE`, `REQUEST_NOT_FOUND`, `NGO_NOT_FOUND`,
+`NGO_NOT_VERIFIED`, `VOLUNTEER_PROFILE_REQUIRED`,
+`VOLUNTEER_NOT_AVAILABLE`, `ALREADY_CLAIMED`, `STOCK_RELEASE_FAILED`,
+`EMAIL_EXISTS`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`. `422
 VALIDATION_FAILED` responses carry `err.details` = failed matching checks;
 the relief/admin modules attach them and the unified API serializes `details`
 back to callers.
@@ -78,6 +80,13 @@ Notification)
 ### Authenticated
 - `POST /api/auth/sync` `{ name?, role? }` — sync Cognito identity → DynamoDB
 - `GET /api/auth/me` → `{ user }`
+- `POST /api/auth/refresh` → `{ user, token? }` — current profile and a fresh
+  local JWT carrying the latest `role` and `ngoIds` (`token` omitted in AWS
+  mode). Authenticated API requests also hydrate `role`, `email`, and
+  `ngoIds` from the stored user profile.
+- `GET /api/auth/me/ngos` → `{ ngos }` — NGOs linked to the current user via
+  `ngoIds`, newest first, with `verificationStatus`, `rejectionReason`, and
+  verification metadata.
 - `PATCH /api/auth/me` — profile patch (`name`, `phone`, `region`,
   `preferences`, …); **notification preferences** field `inApp`/`in_app`
   ("safe preference flags"); unknown/unsafe fields rejected/ignored
@@ -87,8 +96,10 @@ Notification)
     "coverageRadiusKm": 30, "categories": ["BLANKETS","FOOD"],
     "address": "…", "contactEmail": "…", "contactPhone": "…" }
   ```
-  → `201 { ngo }`; `verificationStatus="PENDING"`; `ngoId=ngo_…`; owner
-  = current user. NGO onboarding + document upload via
+  → `201 { ngo, user, token? }`; `verificationStatus="PENDING"`;
+  `ngoId=ngo_…`; owner = current user; `user.ngoIds` includes the new NGO;
+  local mode also returns a refreshed JWT so the new link works immediately.
+  NGO onboarding + document upload via
   `POST /api/auth/ngos/:ngoId/documents/upload-url` `{ fileName,
   contentType }` → `{ uploadUrl, key, bucket, expiresIn }`; S3 `PUT`
   presigned; `documents[]` tracked; owner-only.
@@ -115,6 +126,53 @@ Notification)
 ---
 
 ## Relief Core (`/api/relief`, port 3002)
+
+### Blanket Run live board
+Accessible to `ADMIN`, verified `NGO` (at least one `VERIFIED` NGO in
+`ngoIds`), and `VOLUNTEER`; citizens receive `403 FORBIDDEN`, and unverified
+NGOs receive `403 NGO_NOT_VERIFIED`. All responses are safe operational DTOs:
+no citizen identity/contact, descriptions, exact coordinates, open tokens, or
+volunteer IDs.
+
+- `GET /api/relief/blanket-run` `?region=&category=`
+  → `{ generatedAt, filters, thresholds, viewer, summary, stock,
+  openNeeds, pendingDemand, claimedPickups }`.
+  - `viewer`: `{ role, canClaim, claimBlockedReason }`; volunteer claims
+    require a profile and `availability=AVAILABLE`.
+  - `summary`: stock/open/pending/pickup counts, `atRiskPickups`, `staleCount`.
+  - `stock`: `{ region, category, available, reserved, ngoCount, lowStock,
+    lastUpdatedAt, ageMinutes, stale }`.
+  - `openNeeds`: `{ requestId, region, assistanceType, quantity, urgency,
+    priorityScore, status, ngo:{ngoId,name,region}, pickupArea, openedAt,
+    lastUpdatedAt, ageMinutes, stale, canWithdraw, canClaim }`. Open bundles
+    remain visible to any board viewer, but withdraw is limited to admins or
+    the owning verified NGO.
+  - `pendingDemand`: grouped counts/quantities per region/category with
+    newest/oldest timestamps, age, and stale flag.
+  - `claimedPickups`: active `ASSIGNED|PICKED_UP|IN_TRANSIT` assignments with
+    safe NGO/pickup/dropoff areas, progress-event-based risk (`atRisk`,
+    `stalledMinutes`, threshold), `mine`, and volunteer name only for admins,
+    the owning NGO, or the assigned volunteer. At-risk rows include read-only
+    `backup` suggestions (`suggestedVolunteer`, `suggestedNgo`).
+  - Stale threshold `LIVE_BOARD_STALE_MINUTES` (default 15); at-risk threshold
+    `UNCLAIMED_ASSIGNMENT_MINUTES` (default 30), measured from the latest
+    `assignment.events[].at`.
+- `POST /api/relief/blanket-run/:requestId/claim` (`VOLUNTEER`) →
+  `{ assignment }`. Requires an `OPEN_FOR_CLAIM` request, volunteer profile,
+  and `AVAILABLE` status; conditionally transitions `OPEN_FOR_CLAIM → ASSIGNED`,
+  creates the assignment, rolls back on persistence failure, and is atomic
+  against concurrent claims (`409 ALREADY_CLAIMED`).
+- `POST /api/relief/blanket-run/:requestId/withdraw` (`ADMIN`, owning verified
+  `NGO`) → `{ requestId, status: "PENDING_APPROVAL" }`. Conditionally returns
+  the request to pending and releases reserved stock; restores the open bundle
+  if release fails (`500 STOCK_RELEASE_FAILED`).
+- `POST /api/admin/recommendations/:requestId/open-for-claim`
+  `{ ngoId }` (`ADMIN`, or verified `NGO` linked to `ngoId` and recommended for
+  the request) → `{ requestId, status: "OPEN_FOR_CLAIM", ngoId, openedAt }`.
+  Requires `PENDING_APPROVAL`, runs matching validation with
+  `requireVolunteer: false`, atomically reserves stock, and transitions the
+  request while storing `openToken`; on transition failure the reservation is
+  released.
 
 ### Requests
 - `POST /api/relief/requests` `201 { request }`
@@ -171,9 +229,10 @@ stock per `ngoId` + `category`; `availableQuantity`, `reservedQuantity`,
   → presigned S3 `PUT` (`warmthos-storage`, prefix `delivery-proofs/`); `proofKeys`
 
 Assignment statuses `ASSIGNED | PICKED_UP | IN_TRANSIT | DELIVERED |
-CANCELLED`. Request statuses `SUBMITTED | PENDING_APPROVAL | ASSIGNED |
-IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`. (`AI_ANALYZED` accepted in
-matching; `PENDING_APPROVAL` set after AI.)
+CANCELLED`. Request statuses `SUBMITTED | PENDING_APPROVAL |
+OPEN_FOR_CLAIM | ASSIGNED | IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`.
+(`AI_ANALYZED` accepted in matching; `PENDING_APPROVAL` set after AI;
+`OPEN_FOR_CLAIM` set by admin/NGO open-for-claim.)
 
 ### Internal (`x-internal-secret`)
 - `POST /internal/relief/validate-request` `{ requestId }` → `{ valid,
@@ -235,19 +294,21 @@ matching; `PENDING_APPROVAL` set after AI.)
   (`PENDING_APPROVAL`, AI recommendation, ranked NGOs + reasoning,
   `priorityScore`, `urgency`, `candidateVolunteers`, `model`, `region`,
   `assistanceType`, `quantity`, `urgency`, citizen context; NGO scope
-  filtered to eligible `ngoId`s for NGO role)
+  filtered to eligible recommendation rows/`rankedNgoIds` for NGO role)
 - `POST /api/admin/recommendations/:requestId/approve`
   `{ requestId(path), ngoId, volunteerId, volunteerName? }`
-  → `{ assignment, validation, ... }`. Admin calls the relief module's
-  `approvalService` inline for re-validation + reserve + assign +
-  `REQUEST_APPROVED` notification.
+  → `{ assignment, validation, ... }`. Admin or recommended NGO calls the
+  relief module's `approvalService` inline for re-validation + reserve + assign
+  + `REQUEST_APPROVED` notification.
   `422 VALIDATION_FAILED` (with `details`), `409`, `403`, `400`.
+- `POST /api/admin/recommendations/:requestId/open-for-claim` `{ ngoId }`:
+  see Blanket Run live board above.
 - `POST /api/admin/recommendations/:requestId/reject`
   `{ reason? }`; audit `REQUEST_REJECTED`; notification
   `REQUEST_REJECTED`; request `REJECTED`.
 - `GET /api/admin/operations/overview` → rich operations KPIs: request
-  status counts (`pending`, `submitted`, `assigned`, `inTransit`,
-  `delivered`, `rejected`, `cancelled`, `total`), `pendingNgos`,
+  status counts (`pending`, `openForClaim`, `submitted`, `assigned`,
+  `inTransit`, `delivered`, `rejected`, `cancelled`, `total`), `pendingNgos`,
   `verifiedNgos`, `lowStockThreshold`, `lowStockCount`, `lowStock`,
   `inventoryTotals`, `regionalDeficits`, `recentRequests`, `recentActivity`.
   The Admin dashboard consumes these directly.

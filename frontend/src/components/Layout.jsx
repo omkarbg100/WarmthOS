@@ -3,9 +3,9 @@ import { useAuth } from '../context/AuthContext';
 
 const roleLinks = {
   CITIZEN: [['/citizen', 'My Requests'], ['/citizen/new', 'Request Help'], ['/notifications', 'Notifications']],
-  NGO: [['/ngo', 'Dashboard'], ['/ngo/inventory', 'Inventory'], ['/ngo/recommendations', 'Recommendations'], ['/notifications', 'Notifications']],
-  VOLUNTEER: [['/volunteer', 'My Assignments'], ['/volunteer/profile', 'Profile'], ['/notifications', 'Notifications']],
-  ADMIN: [['/admin', 'Operations'], ['/admin/ngos', 'NGO Verification'], ['/admin/approvals', 'Approvals'], ['/admin/audit', 'Audit Logs'], ['/notifications', 'Notifications']],
+  NGO: [['/ngo', 'Dashboard'], ['/drives', 'Blanket Run'], ['/ngo/inventory', 'Inventory'], ['/ngo/recommendations', 'Recommendations'], ['/notifications', 'Notifications']],
+  VOLUNTEER: [['/volunteer', 'My Assignments'], ['/drives', 'Blanket Run'], ['/volunteer/profile', 'Profile'], ['/notifications', 'Notifications']],
+  ADMIN: [['/admin', 'Operations'], ['/drives', 'Blanket Run'], ['/admin/ngos', 'NGO Verification'], ['/admin/approvals', 'Approvals'], ['/admin/audit', 'Audit Logs'], ['/notifications', 'Notifications']],
 };
 
 export default function Layout() {
@@ -23,6 +23,7 @@ export default function Layout() {
           </Link>
           <div className="flex items-center gap-3 text-sm">
             <Link to="/" className="hidden text-slate-400 hover:text-amber-300 sm:block">Home</Link>
+            <Link to="/past-drives" className="hidden text-slate-400 hover:text-amber-300 sm:block">Past Drives</Link>
             <span className="hidden text-slate-400 sm:block">{user?.email}</span>
             <button className="btn-secondary" onClick={logout}>Logout</button>
           </div>

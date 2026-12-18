@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 
@@ -9,8 +10,13 @@ export default function VolunteerDashboard() {
   const uploadProof = async (assignmentId, file) => { const up = await api.post(`/relief/assignments/${assignmentId}/proof-url`, { fileName:file.name, contentType:file.type||'application/octet-stream' }); await fetch(up.data.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream'},body:file}); alert('Proof uploaded'); };
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold">My assignments</h1>
-      <p className="text-sm text-slate-400">Signed in as {user?.email}. Volunteer ID: <span className="text-slate-200">vol_{user?.userId}</span></p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">My assignments</h1>
+          <p className="mt-1 text-sm text-slate-400">Signed in as {user?.email}. Volunteer ID: <span className="text-slate-200">vol_{user?.userId}</span></p>
+        </div>
+        <Link to="/drives" className="btn-primary">Find a Blanket Run pickup</Link>
+      </div>
       <div className="grid gap-4">
         {(q.data||[]).map(a => (
           <div key={a.assignmentId} className="card space-y-3">

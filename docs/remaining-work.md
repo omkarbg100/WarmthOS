@@ -104,10 +104,11 @@ Fixes committed this session:
   production; S3 bucket policy; document content scanning.
 - **Remaining:** admin provisioning for `ADMIN`; NGO document type/size
   validation; S3 key uniqueness + conflict; avatar/profile photos;
-  phone; `ngoIds` sync after NGO verification re-login (E2E re-login
-  note); audit `NGO_VERIFICATION` at auth or admin (admin logs); rate
-  limits; password reset; session revocation; email verification
-  server-side.
+  phone; NGO session/NGO-list sync after registration and admin
+  verification (DONE: fresh local token, `/auth/refresh`, hydrated
+  DB claims, multi-NGO selector); audit `NGO_VERIFICATION` at auth or
+  admin (admin logs); rate limits; password reset; session revocation;
+  email verification server-side.
 - **Container + tests** `Dockerfile`, `tests/auth.test.js`,
   `tests/repositories.test.js`. **DONE.**
 
@@ -370,7 +371,7 @@ Fixes committed this session:
   backend.** Remaining verify `Recommendations` uses Admin vs relief
   endpoint + NGO scope; volunteer roster source; inventory **set** vs
   **add** restock semantic in UI; low-stock; `history`; `regional
-  summary`; `approve` `volunteerName`; verified re-login `ngoIds`.
+  summary`; `approve` `volunteerName`; `ngoIds` session/list sync (DONE).
 - **Volunteer:** availability `AVAILABLE|BUSY|OFFLINE`; profile; assigned
   queue; pickup/dropoff; `distanceKm`; statuses; `PICKED_UP`,`IN_TRANSIT`,
   `DELIVERED`; `CANCELLED`; proof upload; `proofKeys`. **DONE + backend

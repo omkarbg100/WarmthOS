@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from '../../config/api';
 
 export default function AdminDashboard() {
   const { data, isLoading } = useQuery({ queryKey:['overview'], queryFn: async()=> (await api.get('/admin/operations/overview')).data });
   const metrics = [
     ['Pending approvals', data?.pending ?? 0],
+    ['Open for claim', data?.openForClaim ?? 0],
     ['Submitted', data?.submitted ?? 0],
     ['In transit', data?.inTransit ?? 0],
     ['Delivered', data?.delivered ?? 0],
@@ -18,7 +20,10 @@ export default function AdminDashboard() {
   const activity = data?.recentActivity || [];
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold">Operations overview</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Operations overview</h1>
+        <Link to="/drives" className="btn-secondary">Open Blanket Run board</Link>
+      </div>
       {isLoading && <p className="text-slate-400">Loading KPIs...</p>}
       <div className="grid gap-4 sm:grid-cols-4">{metrics.map(([label,value]) => <div key={label} className="card"><div className="text-sm text-slate-400">{label}</div><div className="mt-2 text-3xl font-bold">{value}</div></div>)}</div>
       <div className="grid gap-5 lg:grid-cols-2">

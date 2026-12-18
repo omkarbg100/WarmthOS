@@ -1,7 +1,7 @@
 # Testing
 
 > Current runtime: test `backend/api`, `backend/ai-agent`,
-> the frontend build, Docker Compose, Terraform, and the two E2E scripts.
+> the frontend build, Docker Compose, and the three E2E scripts.
 > Per-service gateway/relief-core/admin-audit/notification/workflow-runner
 > commands are retired with those services.
 
@@ -14,6 +14,7 @@ cd backend/ai-agent && python -m pytest -q
 
 node --check infra/scripts/e2e-local.mjs
 node --check infra/scripts/e2e-test.mjs
+node --check infra/scripts/e2e-blanket-run.mjs
 docker compose config --quiet
 terraform fmt -check -recursive infra/terraform infra/monitoring
 terraform -chdir=infra/terraform validate -no-color
@@ -21,6 +22,7 @@ terraform -chdir=infra/terraform validate -no-color
 docker compose up -d --build --wait
 node --env-file=.env infra/scripts/e2e-local.mjs
 node --env-file=.env infra/scripts/e2e-test.mjs
+node --env-file=.env infra/scripts/e2e-blanket-run.mjs
 git diff --check
 ```
 
@@ -38,7 +40,11 @@ covers password hashing, geo helpers, registration validation, health,
 register/login, JWT identity, client header stripping, internal-secret
 enforcement, relief request creation, in-process notifications,
 preferences/idempotency, admin approval without Step Functions, and the
-in-memory rate limiter.
+in-memory rate limiter. `backend/api/tests/blanketRun.test.js` covers Blanket
+Run board RBAC/privacy/filtering, stale and at-risk calculations with
+progress events, read-only backup suggestions, open-for-claim scope and stock
+reservation/rollback, atomic claim/profile gating, approval failure release,
+withdraw ownership/compensation, and HTTP route validation/delegation.
 
 ## AI Agent tests
 
@@ -58,8 +64,8 @@ npm run build --prefix frontend
 
 No frontend unit/E2E suite is configured; the production Vite build is the
 frontend gate. Demo role login is configured through `VITE_DEMO_<ROLE>_EMAIL`
-and `VITE_DEMO_<ROLE>_PASSWORD`; verify buttons appear only when both values
-are set at build time.
+and `VITE_DEMO_<ROLE>_PASSWORD`; verify the demo box is visible and buttons are
+enabled only for roles with both values set at build time.
 
 ## E2E scripts
 
@@ -82,7 +88,20 @@ state checks:
 node --env-file=.env infra/scripts/e2e-test.mjs
 ```
 
-Both scripts default to `BASE_URL=http://localhost:3000/api`. They create their
+Blanket Run live-board flow (isolated region/inventory per run):
+
+```bash
+node --env-file=.env infra/scripts/e2e-blanket-run.mjs
+```
+
+`e2e-blanket-run.mjs` verifies citizen board denial, volunteer/NGO board
+readiness, safe board DTOs, NGO open-for-claim with stock reservation,
+withdraw/reopen compensation, atomic volunteer claim + repeat-claim rejection,
+delivery/fulfillment stock accounting, and audit entries (`REQUEST_OPENED_FOR_CLAIM`,
+`REQUEST_OPEN_CLAIM_WITHDRAWN`, `REQUEST_CLAIMED`); it prints
+`E2E BLANKET RUN PASSED`.
+
+All scripts default to `BASE_URL=http://localhost:3000/api`. They create their
 own citizen, NGO, and volunteer users. Admin actions use `ADMIN_ACCESS_TOKEN`
 when supplied, otherwise a local JWT signed with `JWT_SECRET`. There are no
 DLQ checks because queues are retired.
@@ -94,6 +113,10 @@ BASE_URL=https://<cloudfront-domain>/api \
 ADMIN_ACCESS_TOKEN=<cognito-or-api-jwt> \
 node infra/scripts/e2e-test.mjs
 ```
+
+The Blanket Run script supports the same `BASE_URL`/`ADMIN_ACCESS_TOKEN`
+overrides when run against AWS with AI dispatch and admin credentials
+available.
 
 ## Infrastructure checks
 
@@ -119,10 +142,11 @@ No retired service images or queue/Step Functions checks are part of CI.
 
 ## Pass criteria
 
-- API tests: 6/6 pass.
-- AI tests: 10/10 pass.
+- API tests: 13/13 pass (includes NGO registration/session/claim hydration regression).
+- AI tests: 11/11 pass.
 - Frontend build succeeds.
-- Both E2E scripts print `E2E PASSED`.
+- `e2e-local.mjs` and `e2e-test.mjs` print `E2E PASSED`;
+  `e2e-blanket-run.mjs` prints `E2E BLANKET RUN PASSED`.
 - `docker compose config` succeeds.
 - Terraform `fmt -check` and `validate` succeed.
 - `git diff --check` reports no whitespace errors.

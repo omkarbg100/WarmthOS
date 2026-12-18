@@ -27,6 +27,7 @@ import { createMatchingValidationService } from './modules/relief/services/match
 import { createAssignmentService } from './modules/relief/services/assignmentService.js';
 import { createRecommendationService } from './modules/relief/services/recommendationService.js';
 import { createApprovalService } from './modules/relief/services/approvalService.js';
+import { createBlanketRunService } from './modules/relief/services/blanketRunService.js';
 import { createReliefRoutes } from './modules/relief/routes/relief.routes.js';
 import { createAuditRepository } from './modules/admin/repositories/auditRepository.js';
 import { createAdminService } from './modules/admin/services/adminService.js';
@@ -68,6 +69,7 @@ export function createApp(overrides = {}) {
 
   const cache = overrides.cache || createCache(config);
   const serviceClient = overrides.serviceClient || createServiceClient({ authService });
+  const auditRepo = createAuditRepository({ config, ddb });
 
   let reliefServices = overrides.reliefServices;
   let events = overrides.events;
@@ -110,12 +112,26 @@ export function createApp(overrides = {}) {
       locationClient,
     });
 
+    const blanketRunService = createBlanketRunService({
+      config,
+      repositories,
+      volunteers: authRepositories.volunteers,
+      serviceClient,
+      matching,
+      inventoryService,
+      assignmentService,
+      events,
+      auditRepo,
+      logger,
+    });
+
     reliefServices = {
       repositories,
       events,
       inventoryService,
       assignmentService,
       matching,
+      blanketRunService,
       requestService: createRequestService({
         config,
         repositories,
@@ -143,7 +159,6 @@ export function createApp(overrides = {}) {
     if (events?.setRecommendationService) events.setRecommendationService(reliefServices.recommendationService);
   }
 
-  const auditRepo = createAuditRepository({ config, ddb });
   const adminService = overrides.adminService || createAdminService({
     config,
     auditRepo,
@@ -161,7 +176,7 @@ export function createApp(overrides = {}) {
   app.use(express.json({ limit: '5mb' }));
   app.use(correlation);
   app.use(stripIdentityHeaders);
-  app.use(createAuthMiddleware(config));
+  app.use(createAuthMiddleware(config, { authService }));
   app.use('/api', createRateLimiter(config));
 
   app.get('/health', (_req, res) => {

@@ -66,6 +66,7 @@ export function loadConfig(overrides = {}) {
     lowInventoryThreshold: num(process.env.LOW_INVENTORY_THRESHOLD, 5),
     lowInventoryAlertWindowMinutes: num(process.env.LOW_INVENTORY_ALERT_WINDOW_MINUTES, 360),
     unclaimedAssignmentMinutes: num(process.env.UNCLAIMED_ASSIGNMENT_MINUTES, 30),
+    liveBoardStaleMinutes: num(process.env.LIVE_BOARD_STALE_MINUTES, 15),
     expiredAssignmentAlertWindowMinutes: num(process.env.EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES, 60),
     pendingRequestSlaMinutes: num(process.env.PENDING_REQUEST_SLA_MINUTES, 15),
     pendingRequestSlaAlertWindowMinutes: num(process.env.PENDING_REQUEST_SLA_ALERT_WINDOW_MINUTES, 60),

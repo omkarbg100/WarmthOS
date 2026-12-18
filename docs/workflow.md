@@ -196,15 +196,22 @@ can see each scan), while notifications remain windowed/deduplicated.
 
 ## 6. Request + assignment state machines
 
-**Request:** `SUBMITTED → PENDING_APPROVAL → ASSIGNED → IN_TRANSIT →
-DELIVERED`; `REJECTED`, `CANCELLED`. `recommendationService.apply`
-`PENDING_APPROVAL`. `approvalService.approve` `ASSIGNED`.
+**Request:** `SUBMITTED → PENDING_APPROVAL → [OPEN_FOR_CLAIM →] ASSIGNED →
+IN_TRANSIT → DELIVERED`; `REJECTED`, `CANCELLED`. `recommendationService.apply`
+`PENDING_APPROVAL`. `approvalService.approve` `ASSIGNED` directly, or
+`blanketRunService.openForClaim` reserves stock once and moves
+`PENDING_APPROVAL → OPEN_FOR_CLAIM` with an `openToken`.
+`blanketRunService.withdraw` moves an open bundle back to `PENDING_APPROVAL`
+and releases stock (restoring the open bundle if release fails).
+`blanketRunService.claim` atomically transitions `OPEN_FOR_CLAIM → ASSIGNED`
+for an available volunteer with a profile and creates the assignment.
 `assignmentService.updateStatus` `IN_TRANSIT`, `DELIVERED`; request
 `PICKED_UP` on assignment does not sync request `PICKED_UP`.
 **Assignment:** `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`;
-`CANCELLED`. **Inventory:** reserve → (release on `CANCELLED`) /
-(fulfill on `DELIVERED`); `availableQuantity` at `DELIVERED` unchanged
-(reservation converted); `RESERVED` stock not restored to `available`.
+`CANCELLED`. **Inventory:** reserve on direct approval or open-for-claim →
+(release on `CANCELLED` or withdraw) / (fulfill on `DELIVERED`);
+`availableQuantity` at `DELIVERED` unchanged (reservation converted);
+`RESERVED` stock not restored to `available`.
 
 ## 7. Idempotency, retries, failures
 
@@ -226,6 +233,10 @@ DELIVERED`; `REJECTED`, `CANCELLED`. `recommendationService.apply`
 
 ## 8. Verification
 
+- `infra/scripts/e2e-blanket-run.mjs` — local Blanket Run live-board flow:
+  board RBAC/safe DTOs, verified NGO open-for-claim, stock reservation and
+  withdraw/reopen compensation, atomic volunteer claim, delivery/fulfillment,
+  and audit entries; prints `E2E BLANKET RUN PASSED`.
 - `infra/scripts/e2e-local.mjs` — local full lifecycle; prints
   `E2E PASSED`.
 - `infra/scripts/e2e-test.mjs` — full E2E + S3 photo + proof + inventory

@@ -10,29 +10,60 @@ function errorDetails(error) {
 export default function Approvals() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey:['pending-reqs'], queryFn: async()=> (await api.get('/relief/requests?status=PENDING_APPROVAL')).data.requests });
-  const approve = useMutation({ mutationFn: async (p)=> api.post(`/admin/recommendations/${p.requestId}/approve`, p), onSuccess: ()=> qc.invalidateQueries({queryKey:['pending-reqs']}) });
-  const reject = useMutation({ mutationFn: async ({requestId,reason})=> api.post(`/admin/recommendations/${requestId}/reject`, { requestId, reason }), onSuccess: ()=> qc.invalidateQueries({queryKey:['pending-reqs']}) });
-  const error = approve.error || reject.error;
+  const approve = useMutation({
+    mutationFn: async (p) => api.post(`/admin/recommendations/${p.requestId}/approve`, p),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pending-reqs'] });
+      qc.invalidateQueries({ queryKey: ['blanket-run'] });
+      qc.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+  const open = useMutation({
+    mutationFn: async (p) => api.post(`/admin/recommendations/${p.requestId}/open-for-claim`, { ngoId: p.ngoId }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['pending-reqs'] });
+      qc.invalidateQueries({ queryKey: ['blanket-run'] });
+      qc.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+  const reject = useMutation({
+    mutationFn: async ({ requestId, reason }) => api.post(`/admin/recommendations/${requestId}/reject`, { requestId, reason }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pending-reqs'] }),
+  });
+  const error = open.error || approve.error || reject.error;
   const details = errorDetails(error);
+  const busy = open.isPending || approve.isPending || reject.isPending;
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Human approval queue</h1>
+      <p className="text-sm text-slate-400">Approve and assign directly, or open an approved-matching bundle for volunteers to claim on the live Blanket Run board.</p>
       <div className="space-y-3">
-        {(q.data||[]).map(r => <Row key={r.requestId} r={r} onApprove={(p)=>approve.mutate(p)} onReject={(p)=>reject.mutate(p)} busy={approve.isPending||reject.isPending} />)}
-        {(q.data||[]).length===0 && <div className="card text-slate-400">No pending requests.</div>}
+        {(q.data || []).map((r) => (
+          <Row
+            key={r.requestId}
+            r={r}
+            onApprove={(p) => approve.mutate(p)}
+            onOpen={(p) => open.mutate(p)}
+            onReject={(p) => reject.mutate(p)}
+            busy={busy}
+          />
+        ))}
+        {(q.data || []).length === 0 && <div className="card text-slate-400">No pending requests.</div>}
       </div>
       {error && (
         <div className="card text-rose-400">
           <p>{error.message}</p>
-          {details && <ul className="mt-2 space-y-1 text-sm">{details.map((d)=><li key={d.name}>[{d.passed === false ? 'FAILED' : 'ok'}] {d.name}: {d.reason || (d.passed ? 'passed' : 'failed')}</li>)}</ul>}
+          {details && <ul className="mt-2 space-y-1 text-sm">{details.map((d) => <li key={d.name}>[{d.passed === false ? 'FAILED' : 'ok'}] {d.name}: {d.reason || (d.passed ? 'passed' : 'failed')}</li>)}</ul>}
         </div>
       )}
+      {open.isSuccess && <p className="text-emerald-400">Opened for claim. Reserved stock is waiting on the Blanket Run board.</p>}
       {approve.isSuccess && <p className="text-emerald-400">Approved and assigned.</p>}
+      {reject.isSuccess && <p className="text-emerald-400">Request rejected.</p>}
     </div>
   );
 }
 
-function Row({ r, onApprove, onReject, busy }) {
+function Row({ r, onApprove, onOpen, onReject, busy }) {
   const ranked = r.aiRecommendation?.rankedNgoIds || [];
   const volunteers = r.aiRecommendation?.candidateVolunteers || [];
   const [ngoId,setNgoId]=useState(ranked[0] || '');
@@ -62,7 +93,11 @@ function Row({ r, onApprove, onReject, busy }) {
           <input className="input" placeholder="Volunteer ID (vol_<userId>)" value={volunteerId} onChange={e=>setVolunteerId(e.target.value)} />
         )}
         <input className="input" placeholder="Volunteer name (optional)" value={volunteerName} onChange={e=>setVolunteerName(e.target.value)} />
-        <div className="flex gap-2"><button className="btn-primary" disabled={busy||!ngoId||!volunteerId} onClick={()=>onApprove({requestId:r.requestId, ngoId, volunteerId, volunteerName: volunteerName || undefined})}>Approve</button><button className="btn-secondary" disabled={busy} onClick={()=>onReject({requestId:r.requestId, reason})}>Reject</button></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-primary" disabled={busy || !ngoId || !volunteerId} onClick={() => onApprove({ requestId: r.requestId, ngoId, volunteerId, volunteerName: volunteerName || undefined })}>Approve</button>
+          <button type="button" className="btn-secondary" disabled={busy || !ngoId} onClick={() => onOpen({ requestId: r.requestId, ngoId })}>Open for claim</button>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => onReject({ requestId: r.requestId, reason })}>Reject</button>
+        </div>
       </div>
       <input className="input" placeholder="Rejection reason (optional)" value={reason} onChange={e=>setReason(e.target.value)} />
     </div>

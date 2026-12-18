@@ -12,19 +12,35 @@ const TRANSITIONS = {
   CANCELLED: [],
 };
 
+const APPROVAL_STATES = ['SUBMITTED', 'AI_ANALYZED', 'PENDING_APPROVAL'];
+
+export function assignmentLastProgressAt(assignment) {
+  const events = Array.isArray(assignment?.events) ? assignment.events : [];
+  const timestamps = events
+    .map((event) => Date.parse(event?.at || ''))
+    .filter((value) => Number.isFinite(value));
+  if (timestamps.length > 0) return Math.max(...timestamps);
+  const fallback = Date.parse(assignment?.updatedAt || assignment?.createdAt || '');
+  return Number.isFinite(fallback) ? fallback : null;
+}
+
+export function normalizeVolunteerId(volunteerId) {
+  if (!volunteerId) return volunteerId;
+  return String(volunteerId).startsWith('vol_') ? String(volunteerId) : `vol_${volunteerId}`;
+}
+
 export function createAssignmentService({ config, repositories, publicS3, events, logger, inventoryService }) {
   const { assignments, requests } = repositories;
   const now = () => new Date().toISOString();
 
-  async function create(request, { ngoId, volunteerId, volunteerName, pickup }) {
-    const assignmentId = `asg_${randomUUID()}`;
+  function buildAssignment(request, { assignmentId, ngoId, volunteerId, volunteerName, pickup }) {
     const dropoff = {
       name: request.region,
       latitude: request.latitude,
       longitude: request.longitude,
     };
     const distanceKm = pickup ? haversineKm(pickup, dropoff) : null;
-    const assignment = {
+    return {
       assignmentId,
       requestId: request.requestId,
       ngoId,
@@ -41,22 +57,148 @@ export function createAssignmentService({ config, repositories, publicS3, events
       createdAt: now(),
       updatedAt: now(),
     };
-    await assignments.put(assignment);
-    await requests.update(request.requestId, {
-      status: 'ASSIGNED',
-      assignmentId,
-      ngoId,
-      volunteerId,
-    });
+  }
+
+  async function publishCreated(assignment, request, message) {
+    if (!events) return;
+    const recipientId = assignment.volunteerId.startsWith('vol_')
+      ? assignment.volunteerId.slice(4)
+      : assignment.volunteerId;
     await events.publishNotification({
       event: 'ASSIGNMENT_CREATED',
-      recipientId: volunteerId.startsWith('vol_') ? volunteerId.slice(4) : volunteerId,
+      recipientId,
       recipientRole: 'VOLUNTEER',
       requestId: request.requestId,
-      assignmentId,
-      message: `New delivery assigned for ${request.assistanceType}`,
+      assignmentId: assignment.assignmentId,
+      message: message || `New delivery assigned for ${request.assistanceType}`,
+    }).catch((err) => logger.warn('Assignment notification failed', {
+      error: err.message,
+      requestId: request.requestId,
+      assignmentId: assignment.assignmentId,
+    }));
+  }
+
+  async function create(request, {
+    ngoId,
+    volunteerId,
+    volunteerName,
+    pickup,
+    expectedStatuses = APPROVAL_STATES,
+  }) {
+    const assignmentId = `asg_${randomUUID()}`;
+    const normalizedVolunteerId = normalizeVolunteerId(volunteerId);
+    const transition = await requests.transition(request.requestId, {
+      from: expectedStatuses,
+      to: 'ASSIGNED',
+      set: {
+        assignmentId,
+        ngoId,
+        volunteerId: normalizedVolunteerId,
+        priorityScore: request.priorityScore ?? 0,
+      },
+      absent: ['assignmentId'],
     });
-    logger.info('Assignment created', { assignmentId, requestId: request.requestId, volunteerId });
+    if (!transition.ok) {
+      throw httpError(409, 'INVALID_STATE', 'Request changed state before assignment could be created');
+    }
+
+    const assignment = buildAssignment(request, {
+      assignmentId,
+      ngoId,
+      volunteerId: normalizedVolunteerId,
+      volunteerName,
+      pickup,
+    });
+    try {
+      await assignments.put(assignment);
+    } catch (err) {
+      await requests.transition(request.requestId, {
+        from: ['ASSIGNED'],
+        to: request.status,
+        remove: ['assignmentId', 'ngoId', 'volunteerId'],
+        match: { assignmentId, volunteerId: normalizedVolunteerId },
+      }).catch((rollbackErr) => logger.warn('Assignment transition rollback failed', {
+        error: rollbackErr.message,
+        requestId: request.requestId,
+        assignmentId,
+      }));
+      throw err;
+    }
+    await publishCreated(assignment, request);
+    logger.info('Assignment created', { assignmentId, requestId: request.requestId, volunteerId: normalizedVolunteerId });
+    return assignment;
+  }
+
+  async function claim(request, { volunteerId, volunteerName, pickup, actorId }) {
+    if (!request?.openToken) {
+      throw httpError(409, 'INVALID_STATE', 'Request is not open for claim');
+    }
+    const assignmentId = `asg_${randomUUID()}`;
+    const normalizedVolunteerId = normalizeVolunteerId(volunteerId);
+    const claimedAt = now();
+    const transition = await requests.transition(request.requestId, {
+      from: ['OPEN_FOR_CLAIM'],
+      to: 'ASSIGNED',
+      set: {
+        assignmentId,
+        ngoId: request.ngoId,
+        volunteerId: normalizedVolunteerId,
+        claimedBy: actorId || normalizedVolunteerId,
+        claimedAt,
+        priorityScore: request.priorityScore ?? 0,
+      },
+      absent: ['assignmentId'],
+      match: { openToken: request.openToken },
+    });
+    if (!transition.ok) {
+      throw httpError(409, 'ALREADY_CLAIMED', 'This bundle has already been claimed');
+    }
+
+    const assignment = buildAssignment(request, {
+      assignmentId,
+      ngoId: request.ngoId,
+      volunteerId: normalizedVolunteerId,
+      volunteerName,
+      pickup,
+    });
+    try {
+      await assignments.put(assignment);
+    } catch (err) {
+      await requests.transition(request.requestId, {
+        from: ['ASSIGNED'],
+        to: 'OPEN_FOR_CLAIM',
+        remove: ['assignmentId', 'volunteerId', 'claimedBy', 'claimedAt'],
+        match: { assignmentId, volunteerId: normalizedVolunteerId },
+      }).catch((rollbackErr) => logger.warn('Claim rollback failed', {
+        error: rollbackErr.message,
+        requestId: request.requestId,
+        assignmentId,
+      }));
+      throw err;
+    }
+
+    await publishCreated(assignment, request, `A volunteer claimed the ${request.assistanceType} bundle`);
+    if (events) {
+      await events.publishNotification({
+        event: 'REQUEST_CLAIMED',
+        recipientId: request.citizenId,
+        recipientRole: 'CITIZEN',
+        requestId: request.requestId,
+        assignmentId,
+        message: 'A volunteer claimed your relief request',
+      }).catch((err) => logger.warn('Claim notification failed', { error: err.message, requestId: request.requestId }));
+      if (request.ngoId) {
+        await events.publishNotification({
+          event: 'REQUEST_CLAIMED',
+          recipientId: request.ngoId,
+          recipientRole: 'NGO',
+          requestId: request.requestId,
+          assignmentId,
+          message: `A volunteer claimed the ${request.assistanceType} bundle`,
+        }).catch((err) => logger.warn('Claim notification failed', { error: err.message, requestId: request.requestId }));
+      }
+    }
+    logger.info('Claimed open request', { assignmentId, requestId: request.requestId, ngoId: request.ngoId, volunteerId: normalizedVolunteerId });
     return assignment;
   }
 
@@ -113,8 +255,8 @@ export function createAssignmentService({ config, repositories, publicS3, events
     const staged = await Promise.all(['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT'].map((status) => assignments.queryByStatus(status)));
     const active = staged.flat();
     const expired = active.filter((a) => {
-      const since = Date.parse(a.updatedAt || a.createdAt || '');
-      return Number.isFinite(since) && since <= cutoff;
+      const since = assignmentLastProgressAt(a);
+      return since !== null && since <= cutoff;
     });
     for (const assignment of expired) {
       await events.publishNotification({
@@ -165,5 +307,5 @@ export function createAssignmentService({ config, repositories, publicS3, events
     return assignment;
   }
 
-  return { create, updateStatus, proofUrl, list, getById, checkExpiredAssignments };
+  return { create, claim, updateStatus, proofUrl, list, getById, checkExpiredAssignments };
 }

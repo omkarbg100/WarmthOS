@@ -68,6 +68,24 @@ export function createAuthRoutes({ config, service }) {
     }),
   );
 
+  router.post(
+    '/api/auth/refresh',
+    identity,
+    requireUser,
+    asyncHandler(async (req, res) => {
+      res.json(await service.refreshSession(req.user.userId));
+    }),
+  );
+
+  router.get(
+    '/api/auth/me/ngos',
+    identity,
+    requireUser,
+    asyncHandler(async (req, res) => {
+      res.json({ ngos: await service.listUserNgos(req.user.userId) });
+    }),
+  );
+
   router.patch(
     '/api/auth/me',
     identity,
@@ -84,7 +102,7 @@ export function createAuthRoutes({ config, service }) {
     requireUser,
     asyncHandler(async (req, res) => {
       const input = parse(ngoRegistrationSchema, req.body);
-      res.status(201).json({ ngo: await service.registerNgo(req.user.userId, input) });
+      res.status(201).json(await service.registerNgo(req.user.userId, input));
     }),
   );
 

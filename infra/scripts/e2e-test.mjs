@@ -48,12 +48,15 @@ async function main() {
   console.log('2) Register + verify NGO + stock');
   const ngo = await req('POST', '/auth/ngos', { name:'Warm Hands E2E', region:'Delhi', latitude:28.6139, longitude:77.209, coverageRadiusKm:30, categories:['BLANKETS','FOOD','CLOTHES'] }, ngoToken);
   const ngoId = ngo.ngo.ngoId;
-  // NGO verification document (optional photo/document attached during onboarding)
+  if (!ngo.user?.ngoIds?.includes(ngoId)) throw new Error('NGO registration did not update linked NGO ids');
+  if (ngo.token) ngoToken = ngo.token;
   const docUp = await req('POST', `/auth/ngos/${ngoId}/documents/upload-url`, { fileName:'ngo-verification.txt', contentType:'text/plain' }, ngoToken);
   await putBytes(docUp.uploadUrl, 'ngo-verification.txt', 'text/plain', Buffer.from('WarmthOS NGO verification document'));
 
-  const ngoLogin = await req('POST', '/auth/login', { email: ngoUser.user.email, password:'password123' });
-  ngoToken = ngoLogin.token;
+  if (!ngo.token) {
+    const ngoLogin = await req('POST', '/auth/login', { email: ngoUser.user.email, password:'password123' });
+    ngoToken = ngoLogin.token;
+  }
   await req('POST', `/admin/ngos/${ngoId}/verify`, { status:'VERIFIED' }, adminToken);
   await req('POST', `/relief/inventory/${ngoId}`, { category:'BLANKETS', availableQuantity:50, region:'Delhi' }, ngoToken);
 

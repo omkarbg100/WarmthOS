@@ -93,11 +93,13 @@ AWS; local JWT in local mode.
 
 **Services:** `services/authService.js`:
 
-- Register / login / sync; password hashing; local JWT issuing; Cognito sync;
-  profile retrieval + update; notification preferences; roles `CITIZEN`, `NGO`,
-  `VOLUNTEER`, `ADMIN`.
-- **NGO registration:** `registerNgo`, verification `PENDING` until admin
-  approval; S3 presigned upload URLs for verification documents
+- Register / login / sync; password hashing; local JWT issuing / refresh
+  (`refreshSession`); DB-hydrated request identity claims; profile retrieval
+  + update; owned NGO list (`listUserNgos`); notification preferences; roles
+  `CITIZEN`, `NGO`, `VOLUNTEER`, `ADMIN`.
+- **NGO registration:** `registerNgo`, updates user `ngoIds` and returns
+  `{ ngo, user, token? }` (fresh local JWT); verification `PENDING` until
+  admin approval; S3 presigned upload URLs for verification documents
   (`warmthos-storage` → `ngo-documents/<ngoId>/...`, `documents[]`
   tracked); `createNgoUploadUrl` restricted to NGO owner.
 - **Volunteer:** `upsertVolunteer`, `setAvailability`
@@ -114,8 +116,8 @@ AWS; local JWT in local mode.
 
 **Public routes (`/api/auth/*`, authenticated unless noted):**
 
-`POST /register`, `POST /login`, `POST /sync`, `GET /me`, `PATCH /me`,
-`POST /ngos`, `GET /ngos`, `GET /ngos/:ngoId`,
+`POST /register`, `POST /login`, `POST /sync`, `GET /me`, `POST /refresh`,
+`GET /me/ngos`, `PATCH /me`, `POST /ngos`, `GET /ngos`, `GET /ngos/:ngoId`,
 `POST /ngos/:ngoId/documents/upload-url`, `POST /volunteers/profile`,
 `PATCH /volunteers/availability`. Public `POST /register` + `POST /login`.
 

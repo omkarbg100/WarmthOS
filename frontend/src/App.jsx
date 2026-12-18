@@ -7,6 +7,7 @@ import Home from './pages/Home';
 import About from './pages/About';
 import Work from './pages/Work';
 import Drives from './pages/Drives';
+import PastDrives from './pages/PastDrives';
 import Memories from './pages/Memories';
 import Network from './pages/Network';
 import Login from './pages/auth/Login';
@@ -34,7 +35,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/about" element={<About />} />
           <Route path="/work" element={<Work />} />
-          <Route path="/drives" element={<Drives />} />
+          <Route path="/past-drives" element={<PastDrives />} />
           <Route path="/memories" element={<Memories />} />
           <Route path="/network" element={<Network />} />
           <Route path="/login" element={<Login />} />
@@ -42,6 +43,10 @@ export default function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>
               <Route path="/notifications" element={<Notifications />} />
+
+              <Route element={<ProtectedRoute roles={['ADMIN', 'NGO', 'VOLUNTEER']} />}>
+                <Route path="/drives" element={<Drives />} />
+              </Route>
 
               <Route element={<ProtectedRoute roles={['CITIZEN']} />}>
                 <Route path="/citizen" element={<CitizenDashboard />} />

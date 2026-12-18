@@ -100,6 +100,21 @@ export function createAuthService({ config, repositories, s3, publicS3, logger }
     return publicUser(user);
   }
 
+  async function refreshSession(userId) {
+    const user = await getProfile(userId);
+    if (!config.isLocal) return { user };
+    return { user, token: await signLocalJwt(config, user) };
+  }
+
+  async function listUserNgos(userId) {
+    const user = await users.getById(userId);
+    const ngoIds = Array.isArray(user?.ngoIds) ? user.ngoIds : [];
+    const items = await Promise.all(ngoIds.map((ngoId) => ngos.getById(ngoId)));
+    return items
+      .filter(Boolean)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  }
+
   async function updateProfile(userId, patch) {
     const updated = await users.update(userId, patch);
     if (!updated) throw httpError(404, 'USER_NOT_FOUND', 'User not found');
@@ -127,12 +142,15 @@ export function createAuthService({ config, repositories, s3, publicS3, logger }
     };
     await ngos.put(ngo);
     const user = await users.getById(userId);
+    let updatedUser = user;
     if (user) {
       const ngoIds = Array.from(new Set([...(user.ngoIds || []), ngoId]));
-      await users.update(userId, { ngoIds });
+      updatedUser = await users.update(userId, { ngoIds });
     }
     logger.info('NGO registered', { ngoId, userId });
-    return ngo;
+    const publicProfile = publicUser(updatedUser);
+    const token = config.isLocal && publicProfile ? await signLocalJwt(config, publicProfile) : null;
+    return { ngo, user: publicProfile, ...(token ? { token } : {}) };
   }
 
   async function getNgo(ngoId) {
@@ -235,6 +253,8 @@ export function createAuthService({ config, repositories, s3, publicS3, logger }
     loginUser,
     syncUser,
     getProfile,
+    refreshSession,
+    listUserNgos,
     updateProfile,
     registerNgo,
     getNgo,

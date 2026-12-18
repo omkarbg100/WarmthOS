@@ -25,23 +25,30 @@ Single root `.env`. Local defaults are `APP_ENV=local`, `AI_MODE=mock`, and
 `VITE_AUTH_MODE=local`. **Do not commit real secrets.** A local `.env` with
 development placeholders is tracked in repository history; never add real keys.
 
-Optional demo role buttons on `/login` are configured in the same root `.env`:
+The `/login` page has a **Demo login** box with Citizen, NGO, Volunteer, and
+Admin buttons. Each button signs in with the matching credentials from the root
+`.env`:
 
 ```dotenv
-VITE_DEMO_CITIZEN_EMAIL=
-VITE_DEMO_CITIZEN_PASSWORD=
-VITE_DEMO_NGO_EMAIL=
-VITE_DEMO_NGO_PASSWORD=
-VITE_DEMO_VOLUNTEER_EMAIL=
-VITE_DEMO_VOLUNTEER_PASSWORD=
-VITE_DEMO_ADMIN_EMAIL=
-VITE_DEMO_ADMIN_PASSWORD=
+VITE_DEMO_CITIZEN_EMAIL=demo.citizen@warmthos.local
+VITE_DEMO_CITIZEN_PASSWORD=<demo-password>
+VITE_DEMO_NGO_EMAIL=demo.ngo@warmthos.local
+VITE_DEMO_NGO_PASSWORD=<demo-password>
+VITE_DEMO_VOLUNTEER_EMAIL=demo.volunteer@warmthos.local
+VITE_DEMO_VOLUNTEER_PASSWORD=<demo-password>
+VITE_DEMO_ADMIN_EMAIL=demo.admin@warmthos.local
+VITE_DEMO_ADMIN_PASSWORD=<demo-password>
 ```
 
-Each button appears only when both values for that role are set. In local mode
-the corresponding users must exist in DynamoDB; in AWS mode they must exist in
-Cognito. Demo credentials are compiled into the frontend bundle, so use demo
-accounts only. Rebuild the frontend/Docker image after changing them.
+LocalStack seeds these users plus a deterministic Blanket Run demo:
+verified `ngo_demo_delhi` (owned by the demo NGO), demo volunteer profile
+`vol_usr_demo_volunteer`, demo inventory (`BLANKETS` 60, `CLOTHES` 40, `FOOD`
+80, `MEDICINES` 30, `SHELTER` 20), pending request `req_demo_blanket_run`, and
+its recommendation row. Re-running `infra/localstack/init-aws.sh` resets those
+seeded records. The box is always visible; a role button is enabled only when
+both env values are set. In AWS mode the accounts must exist in Cognito. Demo
+credentials are compiled into the frontend bundle, so use demo accounts only.
+Rebuild the frontend after changing them.
 
 ## Run full stack with Docker Compose (recommended)
 
@@ -58,6 +65,13 @@ docker compose up -d --build --wait
 - **Logs:** `docker compose logs -f api ai-agent localstack frontend`
 - **Reset data:** `docker compose down -v` (reruns
   `infra/localstack/init-aws.sh` on the next start)
+- **Reset seeded demo data on a running stack:**
+  `MSYS_NO_PATHCONV=1 docker compose exec -T localstack bash /etc/localstack/init/ready.d/init-aws.sh`
+  (Windows Git Bash); this overwrites seeded demo items but does not delete
+  E2E-created items.
+- **Blanket Run demo:** sign in as the demo NGO/Volunteer/Admin, open `/drives`
+  (protected for `ADMIN`, verified `NGO`, `VOLUNTEER`), or browse static
+  history at `/past-drives`.
 - **Stop:** `docker compose down`
 
 ## Run outside Docker
@@ -104,11 +118,15 @@ curl http://localhost:3000/api/health/services
 curl http://localhost:3003/health
 node --env-file=.env infra/scripts/e2e-local.mjs
 node --env-file=.env infra/scripts/e2e-test.mjs
+node --env-file=.env infra/scripts/e2e-blanket-run.mjs
 ```
 
 The E2E scripts exercise registration, NGO verification, inventory, relief
 request creation, in-process AI dispatch, approval, assignment, delivery,
-notifications, S3 uploads, audit records, and report export.
+notifications, S3 uploads, audit records, and report export. The Blanket Run
+script additionally verifies `/relief/blanket-run` RBAC/safe DTOs,
+open-for-claim stock reservation, withdraw/reopen compensation, atomic
+volunteer claim, delivery fulfillment, and audit entries.
 
 Public signup allows only `CITIZEN`, `NGO`, and `VOLUNTEER`. `ADMIN`
 self-registration is disabled; generate a local admin JWT with `JWT_SECRET` or
@@ -123,7 +141,7 @@ frontend/                   React + Tailwind + Vite
 infra/localstack/           LocalStack init-aws.sh
 infra/iam/                  IAM policy templates (api.json, ai-agent.json)
 infra/monitoring/           CloudWatch alarms
-infra/scripts/              e2e-local.mjs, e2e-test.mjs
+infra/scripts/              e2e-local.mjs, e2e-test.mjs, e2e-blanket-run.mjs
 infra/terraform/            AWS baseline (api + ai-agent behind ALB)
 docs/                       Project documentation
 ```

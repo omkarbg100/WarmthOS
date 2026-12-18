@@ -44,8 +44,15 @@ AWS `infra/terraform/dynamodb.tf`; env `DDB_*` / `DDB_*_TABLE` overrides)
 - Fields: `requestId`, `citizenId`, `citizenName`, `citizenEmail`, `region`,
   `assistanceType`, `quantity`, `urgency`, `description`, `photos[]`, S3
   photo keys; `latitude`, `longitude`, `status`, `priorityScore`,
-  `aiRecommendation`, `assignmentId`, `ngoId`, `volunteerId`, `createdAt`,
-  `updatedAt`, `rejectionReason`, `rejectedBy`, `rejectedAt`.
+  `aiRecommendation`, `assignmentId`, `ngoId`, `volunteerId`, `openToken`,
+  `openedBy`, `openedAt`, `claimedBy`, `claimedAt`, `createdAt`, `updatedAt`,
+  `rejectionReason`, `rejectedBy`, `rejectedAt`.
+- **Blanket Run fields:** opening a `PENDING_APPROVAL` request reserves stock
+  and sets `status=OPEN_FOR_CLAIM`, `ngoId`, `openedBy`, `openedAt`, and
+  `openToken`. Claim matches the open token, moves to `ASSIGNED`, and records
+  `assignmentId`, `volunteerId`, `claimedBy`, `claimedAt`. Withdraw moves back
+  to `PENDING_APPROVAL` and clears those open/claim fields. All transitions
+  preserve `priorityScore` so the `status-priority-index` remains writable;
 
 **`aiRecommendation`** `{ status, assistanceType, urgency, priorityScore,
 reasoning, candidateVolunteers[], rankedNgoIds[], model, analyzedAt,
@@ -90,9 +97,11 @@ approvedBy, approvedNgoId, approvedVolunteerId, approvedAt }`.
   `escalatedAt`, `expiredAt`, etc.
 - **Assignment status:** `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`;
   `CANCELLED` from any active; `DELIVERED` / `CANCELLED` terminal.
-- **Stock lifecycle:** reserve at approval; `CANCELLED` → `release`;
-  `DELIVERED` → `fulfill`. `availableQuantity` unchanged at `DELIVERED`
-  (reservation converted); verified by `e2e-test`.
+- **Stock lifecycle:** reserve at approval or open-for-claim; `CANCELLED` →
+  `release`; `DELIVERED` → `fulfill`; withdraw from `OPEN_FOR_CLAIM` →
+  `release`, restoring the open bundle if release fails. `availableQuantity`
+  unchanged at `DELIVERED` (reservation converted); verified by `e2e-test` and
+  `e2e-blanket-run`.
 -   `checkExpiredAssignments` scans **`ASSIGNED`** assignments older than
   `UNCLAIMED_ASSIGNMENT_MINUTES` (default 30) (`UNCLAIMED_ASSIGNMENT_MINUTES`;
   only assignments still in `ASSIGNED`, not `PICKED_UP` / `IN_TRANSIT`);
@@ -136,8 +145,11 @@ approvedBy, approvedNgoId, approvedVolunteerId, approvedAt }`.
 
 ## 2. Request statuses
 
-`SUBMITTED`, `PENDING_APPROVAL`, `ASSIGNED`, `IN_TRANSIT`, `DELIVERED`,
-`CANCELLED`, `REJECTED`; matching accepts `AI_ANALYZED`. Assistance
+`SUBMITTED`, `PENDING_APPROVAL`, `OPEN_FOR_CLAIM`, `ASSIGNED`, `IN_TRANSIT`,
+`DELIVERED`, `CANCELLED`, `REJECTED`; matching accepts `AI_ANALYZED`.
+Blanket Run risk uses progress-event timestamps (`events[].at`, not proof
+uploads or `updatedAt`) for at-risk suggestions; board stale thresholds come
+from `LIVE_BOARD_STALE_MINUTES` (15) and `UNCLAIMED_ASSIGNMENT_MINUTES` (30). Assistance
 categories `BLANKETS`, `CLOTHES`, `FOOD`, `MEDICINES`, `SHELTER`. Urgency
 `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Roles `CITIZEN`, `NGO`, `VOLUNTEER`,
 `ADMIN`. NGO `PENDING`, `VERIFIED`, `REJECTED`. Assignment `ASSIGNED`,

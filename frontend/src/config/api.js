@@ -14,6 +14,11 @@ api.interceptors.response.use(
   (r) => r,
   (err) => {
     const message = err?.response?.data?.error?.message || err.message || 'Request failed';
-    return Promise.reject(new Error(message));
+    const wrapped = new Error(message);
+    wrapped.status = err?.response?.status;
+    wrapped.code = err?.response?.data?.error?.code;
+    wrapped.details = err?.response?.data?.error?.details;
+    wrapped.response = err?.response;
+    return Promise.reject(wrapped);
   },
 );
