@@ -3,6 +3,11 @@ import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 import Home from './pages/Home';
+import About from './pages/About';
+import Work from './pages/Work';
+import Drives from './pages/Drives';
+import Memories from './pages/Memories';
+import Network from './pages/Network';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import CitizenDashboard from './pages/citizen/CitizenDashboard';
@@ -25,6 +30,11 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/work" element={<Work />} />
+          <Route path="/drives" element={<Drives />} />
+          <Route path="/memories" element={<Memories />} />
+          <Route path="/network" element={<Network />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route element={<ProtectedRoute />}>

@@ -24,3 +24,14 @@ body { @apply bg-slate-950 text-slate-100 antialiased; }
 @keyframes heroFade {
   to { opacity: 1; transform: translateY(0); }
 }
+
+.marquee { overflow: hidden; position: relative; }
+.marquee-track { display: flex; gap: 1.25rem; width: max-content; animation: marquee 45s linear infinite; }
+.marquee-reverse { animation-direction: reverse; animation-duration: 50s; }
+.marquee-item { flex: 0 0 auto; }
+.marquee:hover .marquee-track { animation-play-state: paused; }
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
