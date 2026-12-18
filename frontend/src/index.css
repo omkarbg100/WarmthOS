@@ -2,6 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
+html { scroll-behavior: smooth; }
 body { @apply bg-slate-950 text-slate-100 antialiased; }
 .card { @apply rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg; }
 .btn { @apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-50; }
@@ -9,3 +10,17 @@ body { @apply bg-slate-950 text-slate-100 antialiased; }
 .btn-secondary { @apply btn border border-slate-700 bg-slate-800 hover:bg-slate-700; }
 .input { @apply w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-amber-400; }
 .label { @apply mb-1 block text-sm text-slate-300; }
+
+.reveal { opacity: 0; transform: translateY(28px); transition: opacity .7s ease, transform .7s ease; }
+.reveal.revealed { opacity: 1; transform: translateY(0); }
+.hero-animate { opacity: 0; transform: translateY(24px); animation: heroFade .8s ease forwards; }
+.hero-delay-1 { animation-delay: .15s; }
+.hero-delay-2 { animation-delay: .3s; }
+.hero-delay-3 { animation-delay: .45s; }
+.hero-delay-4 { animation-delay: .6s; }
+.hover-lift { transition: transform .25s ease, box-shadow .25s ease; }
+.hover-lift:hover { transform: translateY(-6px); box-shadow: 0 20px 40px rgba(0,0,0,.35); }
+
+@keyframes heroFade {
+  to { opacity: 1; transform: translateY(0); }
+}

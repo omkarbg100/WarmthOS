@@ -11,16 +11,18 @@ const roleLinks = {
 export default function Layout() {
   const { user, logout } = useAuth();
   const links = roleLinks[user?.role] || [];
+  const home = ({ ADMIN: '/admin', NGO: '/ngo', VOLUNTEER: '/volunteer', CITIZEN: '/citizen' }[user?.role] || '/');
   return (
     <div className="min-h-screen bg-slate-950">
       <header className="border-b border-slate-800 bg-slate-950/90">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4">
-          <Link to="/" className="flex items-center gap-2">
+          <Link to={home} className="flex items-center gap-2">
             <span className="inline-block h-3 w-3 rounded-full bg-amber-400" />
             <span className="text-lg font-bold tracking-tight">WarmthOS</span>
             <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{user?.role}</span>
           </Link>
           <div className="flex items-center gap-3 text-sm">
+            <Link to="/" className="hidden text-slate-400 hover:text-amber-300 sm:block">Home</Link>
             <span className="hidden text-slate-400 sm:block">{user?.email}</span>
             <button className="btn-secondary" onClick={logout}>Logout</button>
           </div>
