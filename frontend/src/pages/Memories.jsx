@@ -53,7 +53,7 @@ export default function Memories() {
         </div>
         <div className="marquee">
           <div className="marquee-track marquee-reverse">
-            {[...memories.slice().reverse(), ...memories.slice().reverse()].map((m, i) => (
+            {[...memories, ...memories].map((m, i) => (
               <div key={`b-${i}`} className="marquee-item">
                 <img src={m.src} alt={m.alt} className="h-56 sm:h-64 w-80 sm:w-96 object-cover rounded-2xl border border-slate-800" loading="lazy" />
               </div>
@@ -61,8 +61,8 @@ export default function Memories() {
           </div>
         </div>
         <div className="marquee">
-          <div className="marquee-track" style={{ animationDuration: '55s' }}>
-            {[...memories.slice(6), ...memories.slice(0, 6), ...memories.slice(6), ...memories.slice(0, 6)].map((m, i) => (
+          <div className="marquee-track">
+            {[...memories, ...memories].map((m, i) => (
               <div key={`c-${i}`} className="marquee-item">
                 <img src={m.src} alt={m.alt} className="h-56 sm:h-64 w-80 sm:w-96 object-cover rounded-2xl border border-slate-800" loading="lazy" />
               </div>

@@ -4,6 +4,7 @@ import { Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const links = [
+  ['/', 'Home'],
   ['/about', 'About'],
   ['/work', 'What We Do'],
   ['/drives', 'Past Drives'],
@@ -25,7 +26,7 @@ export default function PublicNav() {
         </Link>
         <nav className="hidden md:flex items-center gap-8 text-sm text-slate-300">
           {links.map(([to, label]) => (
-            <NavLink key={to} to={to} className={({ isActive }) => `transition hover:text-amber-300 ${isActive ? 'text-amber-300' : ''}`}>{label}</NavLink>
+            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `transition hover:text-amber-300 ${isActive ? 'text-amber-300' : ''}`}>{label}</NavLink>
           ))}
         </nav>
         <div className="hidden md:flex items-center gap-3">
@@ -36,7 +37,7 @@ export default function PublicNav() {
       {open && (
         <div className="md:hidden border-t border-slate-800 bg-slate-950 px-4 py-4 space-y-3 text-sm">
           {links.map(([to, label]) => (
-            <NavLink key={to} to={to} onClick={() => setOpen(false)} className={({ isActive }) => `block hover:text-amber-300 ${isActive ? 'text-amber-300' : 'text-slate-300'}`}>{label}</NavLink>
+            <NavLink key={to} to={to} end={to === '/'} onClick={() => setOpen(false)} className={({ isActive }) => `block hover:text-amber-300 ${isActive ? 'text-amber-300' : 'text-slate-300'}`}>{label}</NavLink>
           ))}
           <div className="pt-2 flex gap-3">
             {user ? <Link to={dash} className="btn-primary w-full">Dashboard</Link> : <><Link to="/login" className="btn-secondary flex-1">Sign in</Link><Link to="/register" className="btn-primary flex-1">Get Started</Link></>}

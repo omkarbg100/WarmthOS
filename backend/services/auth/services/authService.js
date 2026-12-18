@@ -27,12 +27,17 @@ export function createAuthService({ config, repositories, s3, publicS3, logger }
     const existing = await users.getByEmail(email);
     if (existing) throw httpError(409, 'EMAIL_EXISTS', 'An account with this email already exists');
 
+    const role = input.role || 'CITIZEN';
+    if (role === 'ADMIN') {
+      throw httpError(403, 'ADMIN_REGISTRATION_DISABLED', 'Admin accounts cannot be self-registered');
+    }
+
     const userId = `usr_${randomUUID()}`;
     const user = {
       userId,
       email,
       name: input.name,
-      role: input.role || 'CITIZEN',
+      role,
       phone: input.phone || '',
       region: input.region || '',
       ngoIds: input.ngoIds || [],

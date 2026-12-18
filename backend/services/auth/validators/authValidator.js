@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const ROLES = ['CITIZEN', 'NGO', 'VOLUNTEER', 'ADMIN'];
+export const PUBLIC_ROLES = ['CITIZEN', 'NGO', 'VOLUNTEER'];
 export const ASSISTANCE_CATEGORIES = ['BLANKETS', 'CLOTHES', 'FOOD', 'MEDICINES', 'SHELTER'];
 export const AVAILABILITY = ['AVAILABLE', 'BUSY', 'OFFLINE'];
 
@@ -13,7 +14,7 @@ export const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   name: z.string().min(1),
-  role: z.enum(ROLES).default('CITIZEN'),
+  role: z.enum(PUBLIC_ROLES).default('CITIZEN'),
   phone: z.string().optional(),
   region: z.string().optional(),
   ngoIds: z.array(z.string()).optional(),

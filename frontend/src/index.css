@@ -2,8 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
-html { scroll-behavior: smooth; }
-body { @apply bg-slate-950 text-slate-100 antialiased; }
+html {
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #475569 #020617;
+}
+body { @apply bg-slate-950 text-slate-100 antialiased; overflow-x: hidden; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #020617; }
+::-webkit-scrollbar-thumb { background: #475569; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #fbbf24; }
 .card { @apply rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg; }
 .btn { @apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-50; }
 .btn-primary { @apply btn bg-amber-400 text-slate-950 hover:bg-amber-300; }
@@ -26,8 +36,8 @@ body { @apply bg-slate-950 text-slate-100 antialiased; }
 }
 
 .marquee { overflow: hidden; position: relative; }
-.marquee-track { display: flex; gap: 1.25rem; width: max-content; animation: marquee 45s linear infinite; }
-.marquee-reverse { animation-direction: reverse; animation-duration: 50s; }
+.marquee-track { display: flex; gap: 1.25rem; width: max-content; animation: marquee 40s linear infinite; will-change: transform; }
+.marquee-reverse { animation-direction: reverse; }
 .marquee-item { flex: 0 0 auto; }
 .marquee:hover .marquee-track { animation-play-state: paused; }
 
