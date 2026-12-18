@@ -16,31 +16,30 @@ source file lives at [`../WarmthOS_AWS_Architecture (2).drawio`](../WarmthOS_AWS
 | Document | What it covers |
 |---|---|
 | [architecture.md](./architecture.md) | System overview, layers, components, data flow, communication patterns, security, scalability, deployment |
-| [services.md](./services.md) | Every microservice: responsibilities, ports, routes, data ownership, configuration |
-| [api.md](./api.md) | HTTP API reference (gateway + downstream + internal endpoints, schemas, error model) |
+| [services.md](./services.md) | Current services plus historical per-service details |
+| [api.md](./api.md) | Unified API routes, internal endpoints, schemas, and error model |
 | [ai-agent.md](./ai-agent.md) | **Which LLM is used**, AI modes, prompts, tools, output schemas, safety, fallbacks, costs |
-| [workflow.md](./workflow.md) | Step Functions workflow, local workflow-runner, SQS triggers, EventBridge scheduled checks, human-in-the-loop |
+| [workflow.md](./workflow.md) | Current in-process flow plus historical queue/workflow notes |
 | [frontend.md](./frontend.md) | React app, roles, pages, routing, auth, uploads, build |
-| [data-model.md](./data-model.md) | DynamoDB tables + GSIs, S3 buckets, SQS topology, request/assignment lifecycles, inventory invariants |
-| [local-development.md](./local-development.md) | Run locally, Docker Compose, non-Docker, testing, E2E, troubleshooting |
+| [data-model.md](./data-model.md) | DynamoDB tables + GSIs, S3 keys, request/assignment lifecycles, inventory invariants |
+| [local-development.md](./local-development.md) | Run locally, Docker Compose, testing, E2E, troubleshooting |
 | [configuration.md](./configuration.md) | Environment variables reference, local vs AWS modes, secrets |
 | [infrastructure.md](./infrastructure.md) | LocalStack bootstrap, Terraform, IAM, monitoring, secrets templates, CI/CD |
-| [aws-setup.md](./aws-setup.md) | **AWS Console-only, from-zero deployment runbook** (no Terraform) — click-by-click for each AWS service |
-| [testing.md](./testing.md) | Unit tests, E2E scripts, what is verified, known checks, how to run |
-| [remaining-work.md](./remaining-work.md) | What is implemented, what is remaining, gaps, bugs fixed, roadmap |
+| [aws-setup.md](./aws-setup.md) | Terraform + GitHub Actions AWS deployment runbook |
+| [testing.md](./testing.md) | Unit tests, E2E scripts, what is verified, how to run |
+| [remaining-work.md](./remaining-work.md) | Historical audit: what was implemented, gaps, bugs fixed |
 
 ## One-paragraph summary
 
-Six standalone backend microservices (Gateway, Auth, Relief Core, AI Agent,
-Admin/Audit, Notification) plus a Workflow Runner (local poller or AWS
-SQS→Step Functions bridge) sit behind a React frontend. Relief Core owns relief requests, inventory, matching validation,
-assignments, and audit-triggered events; Auth owns users, roles, NGO + volunteer
-profiles; Admin/Audit owns NGO verification, AI recommendation review,
-approval/rejection, audit logs, reports, Step Functions callbacks; Notification
-owns in-app delivery with idempotency; AI Agent produces structured,
-grounded recommendations. Workflow orchestration uses AWS Step Functions in
-`APP_ENV=aws`; locally an in-process Workflow Runner consumes SQS. The LLM is
-Amazon Bedrock (Anthropic Claude 3.5 Sonnet, `anthropic.claude-3-5-sonnet-20240620-v1:0`)
+The current runtime contains four local containers: a React frontend, a
+unified Node API (`backend/api`), a separate Python AI agent
+(`backend/ai-agent`), and LocalStack for DynamoDB, S3, and Secrets
+Manager. The unified API owns auth, relief requests, inventory, matching,
+assignments, admin approval, audit logs, reports, and in-app notifications.
+AI analysis and notifications are dispatched asynchronously in-process; Redis,
+SQS/SNS, Step Functions, EventBridge, and the former gateway/workflow-runner
+services are no longer part of the running stack. The LLM is Amazon Bedrock
+(Amazon Nova 2 Lite, `global.amazon.nova-2-lite-v1:0`)
 when `AI_MODE=bedrock`; the current local checkout runs `AI_MODE=mock`, in which
 **no LLM is called** and a deterministic grounded mock produces recommendations.
 See [ai-agent.md](./ai-agent.md).

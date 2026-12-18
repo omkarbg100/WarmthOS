@@ -14,9 +14,17 @@ async function main() {
   const citizen = await req('POST','/auth/register',{ name:'Citizen One', email:`citizen_${Date.now()}@test.local`, password:'password123', role:'CITIZEN', region:'Delhi' });
   const ngoUser = await req('POST','/auth/register',{ name:'NGO User', email:`ngo_${Date.now()}@test.local`, password:'password123', role:'NGO', region:'Delhi' });
   const volUser = await req('POST','/auth/register',{ name:'Volunteer One', email:`vol_${Date.now()}@test.local`, password:'password123', role:'VOLUNTEER', region:'Delhi' });
-  const admin = await req('POST','/auth/register',{ name:'Admin One', email:`admin_${Date.now()}@test.local`, password:'password123', role:'ADMIN', region:'Delhi' });
+  let aTok = process.env.ADMIN_ACCESS_TOKEN || '';
+  if (!aTok && (process.env.APP_ENV || 'local') !== 'aws') {
+    const { signLocalJwt } = await import('../../backend/api/lib/jwt.js');
+    aTok = await signLocalJwt(
+      { jwtSecret: process.env.JWT_SECRET || '<local-jwt-secret>', jwtExpiresIn: '1h' },
+      { userId: 'admin_e2e', role: 'ADMIN', email: `admin_${Date.now()}@test.local` },
+    );
+  }
+  if (!aTok) throw new Error('ADMIN_ACCESS_TOKEN is required when APP_ENV=aws');
 
-  const cTok = citizen.token, nTok = ngoUser.token, vTok = volUser.token, aTok = admin.token;
+  const cTok = citizen.token, nTok = ngoUser.token, vTok = volUser.token;
   console.log('  citizen=', citizen.user.userId, 'ngoUser=', ngoUser.user.userId, 'volUser=', volUser.user.userId);
 
   console.log('2) Register NGO + volunteer profile');
@@ -40,7 +48,7 @@ async function main() {
   const requestId = request.request.requestId;
   console.log('  requestId=', requestId);
 
-  console.log('6) Wait for workflow-runner to process AI analysis');
+  console.log('6) Wait for in-process AI analysis');
   let recs = [];
   for (let i=0;i<20;i++) {
     await sleep(3000);

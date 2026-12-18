@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:BatchGetItem", "dynamodb:BatchWriteItem", "dynamodb:ConditionCheckItem"], "Resource": ["arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/${PROJECT}-*", "arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/${PROJECT}-*/index/*", "arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/warmthos-*", "arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/warmthos-*/index/*"] },
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ["arn:aws:s3:::${PROJECT}-${ENVIRONMENT}-storage/*", "arn:aws:s3:::warmthos-storage/*", "arn:aws:s3:::warmthos-*-storage/*"] },
+    { "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ["arn:aws:s3:::${PROJECT}-${ENVIRONMENT}-storage", "arn:aws:s3:::warmthos-storage", "arn:aws:s3:::warmthos-*-storage"] },
+    { "Effect": "Allow", "Action": ["geo:SearchPlaceIndexForText", "geo:CalculateRoute", "geo:CalculateRouteMatrix"], "Resource": "*" },
+    { "Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "arn:aws:logs:${AWS_REGION}:${ACCOUNT_ID}:log-group:/warmthos/${ENVIRONMENT}/api:*" },
+    { "Effect": "Allow", "Action": ["xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules", "xray:GetSamplingTargets"], "Resource": "*" }
+  ]
+}

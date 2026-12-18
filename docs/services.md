@@ -1,5 +1,7 @@
 # Backend Microservices
 
+> Current runtime note: the active backend is `backend/api` (auth, relief, admin/audit, notifications) plus the separate `backend/ai-agent`. The service breakdown below is historical.
+
 Six independently deployable backend services + one workflow runner (local poller or AWS SQS→Step Functions bridge).
 No shared backend code layer; each service has its own `package.json`,
 `Dockerfile`, tests, configuration loading, and repositories. Frontend talks
@@ -252,7 +254,7 @@ index / route calculator, `INTERNAL_SERVICE_SECRET`, `AUTH_SERVICE_URL`,
 `lib/geo.js`, `lib/aws.js`. **Tests:** `tests/reliefCore.test.js`.
 **Container:** `Dockerfile`.
 
-## 4. AI Agent Service (`backend/services/ai-agent/`, Python FastAPI + Strands, `:3003`)
+## 4. AI Agent Service (`backend/ai-agent/`, Python FastAPI + Strands, `:3003`)
 
 **Full details: [ai-agent.md](./ai-agent.md).** Summary:
 
@@ -270,7 +272,7 @@ index / route calculator, `INTERNAL_SERVICE_SECRET`, `AUTH_SERVICE_URL`,
   `CandidateVolunteer`, `AssistantResponse`, `AnalyzeRequest`, `AssistantRequest`.
 - `app/config.py` — `APP_ENV`, `AI_MODE`, `PORT`, `AWS_REGION`,
   `AWS_ENDPOINT_URL`, `BEDROCK_MODEL_ID`
-  (`anthropic.claude-3-5-sonnet-20240620-v1:0`), `INTERNAL_SERVICE_SECRET`,
+  (`global.amazon.nova-2-lite-v1:0`), `INTERNAL_SERVICE_SECRET`,
   `RELIEF_SERVICE_URL`, `AUTH_SERVICE_URL`, `ENABLE_XRAY`, `LOG_LEVEL`.
 - **Classification targets:** `BLANKETS`, `CLOTHES`, `FOOD`, `MEDICINES`,
   `SHELTER`. **Urgency:** `LOW | MEDIUM | HIGH | CRITICAL`.

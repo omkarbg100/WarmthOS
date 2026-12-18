@@ -1,5 +1,7 @@
 # Data Model
 
+> Current runtime note: LocalStack and Terraform provision DynamoDB, S3, and Secrets Manager only; the SQS topology below is historical.
+
 ## 1. DynamoDB tables (`warmthos-*`; local `infra/localstack/init-aws.sh`;
 AWS `infra/terraform/dynamodb.tf`; env `DDB_*` / `DDB_*_TABLE` overrides)
 

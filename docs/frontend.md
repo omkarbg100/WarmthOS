@@ -1,10 +1,10 @@
 # Frontend
 
 React + Tailwind CSS SPA. Vite. Build output `frontend/dist`. Local Docker
-nginx + Docker Compose; AWS Amplify + CloudFront or S3 + CloudFront;
-production `npm run build`. Manual vendor chunk splitting in
-`vite.config.js` (`react`, `react-query`, `aws`, `http`, `icons`) keeps the
-main chunk under the >500 kB warning threshold.
+nginx + Docker Compose; AWS S3 + CloudFront (Terraform-managed, with `/api/*`
+forwarded to the ALB); production `npm run build`. Manual vendor chunk
+splitting in `vite.config.js` (`react`, `react-query`, `aws`, `http`,
+`icons`) keeps the main chunk under the >500 kB warning threshold.
 
 ## Stack
 - `react`, `react-router-dom`, `@tanstack/react-query`, `axios`,
@@ -20,10 +20,12 @@ main chunk under the >500 kB warning threshold.
 - `VITE_AUTH_MODE=local|aws`
 - `VITE_AWS_REGION`
 - `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`
+- `VITE_DEMO_<ROLE>_EMAIL` and `VITE_DEMO_<ROLE>_PASSWORD` for
+  `CITIZEN`, `NGO`, `VOLUNTEER`, and `ADMIN` (optional demo login buttons)
 - AWS Amplify `Authenticator`-style Cognito in `amplify.js`; **local
   fallback** `VITE_AUTH_MODE=local` + local JWT; token retrieval
-  (`getAuthToken`); login/register/logout; `confirmEmail`, `resend`, etc.
-  per `amplify.js`; `needsVerification`.
+  (`getAuthToken`); login/register/logout. Password reset and email
+  verification are intentionally not implemented in the frontend.
 - Built via Docker Compose `args` `VITE_*`; CI `VITE_AUTH_MODE=aws`.
 
 ## API client (`config/api.js`)
@@ -37,11 +39,11 @@ main chunk under the >500 kB warning threshold.
   detail while `SUBMITTED` / `PENDING_APPROVAL`.
 
 ## Auth & routing
-- `AuthContext` `{ user, loading, login, logout, register, refresh,
-  confirmEmail, resend, … }`; `user.role`, `user.userId`, `user.ngoIds`;
+- `AuthContext` `{ user, loading, login, logout, register, isAuthed,
+  authMode }`; `user.role`, `user.userId`, `user.ngoIds`;
   role claims `CITIZEN|NGO|VOLUNTEER|ADMIN`; `POST /auth/sync` to sync
-  profile in AWS mode; local register returns token; Cognito
-  `needsVerification`.
+  profile in AWS mode; local register returns token; AWS mode uses the
+  Cognito session.
 - `ProtectedRoute roles=[…]`; `HomeRedirect` `CITIZEN→/citizen`,
   `NGO→/ngo`, `VOLUNTEER→/volunteer`, `ADMIN→/admin`.
 - `Layout` shell (nav per role; notifications badge); dark "WarmthOS"
@@ -55,7 +57,7 @@ main chunk under the >500 kB warning threshold.
 **Admin** (`ADMIN`): `/admin`, `/admin/ngos`, `/admin/approvals`,
 `/admin/audit`. **Shared:** `/notifications`, `/`. Wildcard `*` → `/`.
 **Auth pages:** `pages/auth/Login.jsx`, `pages/auth/Register.jsx`
-(email verification `confirmEmail`, `resend`, verification code).
+(no password-reset or email-verification UI).
 
 ## Pages
 
@@ -149,6 +151,17 @@ main chunk under the >500 kB warning threshold.
   updates per React Query invalidation / polling; `WORKFLOW_FAILED`,
   `PENDING_REQUEST_SLA`, `LOW_INVENTORY`, `EXPIRED_ASSIGNMENT`.
 
+## Demo role login
+
+- `frontend/src/config/demo.js` reads `VITE_DEMO_CITIZEN_*`,
+  `VITE_DEMO_NGO_*`, `VITE_DEMO_VOLUNTEER_*`, and `VITE_DEMO_ADMIN_*`.
+- A demo button appears on `/login` only when both email and password are
+  configured for that role. Clicking it signs in with those credentials and
+  routes to `/citizen`, `/ngo`, `/volunteer`, or `/admin` based on the
+  authenticated user's role.
+- Demo credentials are compiled into the frontend bundle; use dedicated demo
+  accounts only. In AWS mode the accounts must exist in Cognito.
+
 ## Build & test
 ```bash
 cd frontend
@@ -160,8 +173,9 @@ Full-stack Docker: `docker compose up -d --build` → `http://localhost:5173`.
 CI builds production + runs backend tests (`.github/workflows/deploy.yml`).
 
 ## Known frontend gaps (honest)
-- No dedicated Email Verification page beyond Register inline Cognito
-  verification; `Login` `needsVerification` message.
+- Password reset and email verification are intentionally out of scope for
+  the frontend; AWS Cognito accounts must be confirmed outside the frontend
+  if the user pool requires it.
 - `AdminDashboard` consumes rich backend KPIs; `AuditLogs` uses
   server-side filters with cursor pagination; `AuditLogs` `GET` requires
   `ADMIN`. `Approvals` shows candidate NGOs/volunteers + validation details.

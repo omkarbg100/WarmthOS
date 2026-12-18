@@ -11,7 +11,7 @@ resource "aws_dynamodb_table" "users" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "userId"
+  hash_key = "userId"
 
   attribute {
     name = "userId"
@@ -40,7 +40,7 @@ resource "aws_dynamodb_table" "ngos" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "ngoId"
+  hash_key = "ngoId"
 
   attribute {
     name = "ngoId"
@@ -74,7 +74,7 @@ resource "aws_dynamodb_table" "volunteers" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "volunteerId"
+  hash_key = "volunteerId"
 
   attribute {
     name = "volunteerId"
@@ -108,7 +108,7 @@ resource "aws_dynamodb_table" "relief_requests" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "requestId"
+  hash_key = "requestId"
 
   attribute {
     name = "requestId"
@@ -168,8 +168,8 @@ resource "aws_dynamodb_table" "inventory" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "ngoId"
-  range_key    = "category"
+  hash_key  = "ngoId"
+  range_key = "category"
 
   attribute {
     name = "ngoId"
@@ -192,8 +192,8 @@ resource "aws_dynamodb_table" "inventory_history" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "ngoId"
-  range_key    = "historyId"
+  hash_key  = "ngoId"
+  range_key = "historyId"
 
   attribute {
     name = "ngoId"
@@ -216,8 +216,8 @@ resource "aws_dynamodb_table" "recommendations" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "requestId"
-  range_key    = "ngoId"
+  hash_key  = "requestId"
+  range_key = "ngoId"
 
   attribute {
     name = "requestId"
@@ -251,7 +251,7 @@ resource "aws_dynamodb_table" "assignments" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "assignmentId"
+  hash_key = "assignmentId"
 
   attribute {
     name = "assignmentId"
@@ -296,7 +296,7 @@ resource "aws_dynamodb_table" "audit_logs" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "auditId"
+  hash_key = "auditId"
 
   attribute {
     name = "auditId"
@@ -341,8 +341,8 @@ resource "aws_dynamodb_table" "notifications" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "recipientId"
-  range_key    = "notificationId"
+  hash_key  = "recipientId"
+  range_key = "notificationId"
 
   attribute {
     name = "recipientId"
@@ -365,7 +365,7 @@ resource "aws_dynamodb_table" "processed_events" {
   point_in_time_recovery {
     enabled = true
   }
-  hash_key     = "eventId"
+  hash_key = "eventId"
 
   attribute {
     name = "eventId"

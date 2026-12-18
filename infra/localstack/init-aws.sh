@@ -1,63 +1,28 @@
 #!/usr/bin/env bash
-# WarmthOS LocalStack bootstrap — idempotent creation of all local AWS resources.
 set -euo pipefail
 
 ENDPOINT="${AWS_ENDPOINT_URL:-http://localstack:4566}"
 REGION="${AWS_REGION:-us-east-1}"
 
-echo "Initializing WarmthOS LocalStack AWS resources at $ENDPOINT ($REGION)..."
+echo "Initializing WarmthOS LocalStack resources at $ENDPOINT ($REGION)..."
 
 aws_cmd() {
   aws --endpoint-url="$ENDPOINT" --region="$REGION" "$@"
 }
 
-# ── 1. SQS Queues + Dead-Letter Queues (maxReceiveCount=3) ────────────────────
-create_queue_with_dlq() {
-  local queue_name="$1"
-  local dlq_name="$2"
-
-  aws_cmd sqs create-queue --queue-name "$dlq_name" >/dev/null
-  local dlq_url dlq_arn
-  dlq_url=$(aws_cmd sqs get-queue-url --queue-name "$dlq_name" --query 'QueueUrl' --output text)
-  dlq_arn=$(aws_cmd sqs get-queue-attributes --queue-url "$dlq_url" \
-    --attribute-names QueueArn --query 'Attributes.QueueArn' --output text)
-
-  local redrive_policy
-  redrive_policy=$(printf '{"deadLetterTargetArn":"%s","maxReceiveCount":"3"}' "$dlq_arn")
-
-  local attrs
-  attrs=$(printf '{"VisibilityTimeout":"30","RedrivePolicy":%s}' "$(printf '%s' "$redrive_policy" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')")
-
-  aws_cmd sqs create-queue --queue-name "$queue_name" --attributes "$attrs" >/dev/null
-  echo "Created SQS queue $queue_name (DLQ: $dlq_name)"
-}
-
-create_queue_with_dlq "warmthos-ai-analysis-queue" "warmthos-ai-analysis-dlq"
-create_queue_with_dlq "warmthos-notifications-queue" "warmthos-notifications-dlq"
-create_queue_with_dlq "warmthos-workflow-events-queue" "warmthos-workflow-events-dlq"
-
-# ── 2. SNS Topic ──────────────────────────────────────────────────────────────
-aws_cmd sns create-topic --name "warmthos-alerts" >/dev/null
-echo "Created SNS topic warmthos-alerts"
-
-# ── 3. S3 Bucket + CORS for browser presigned uploads ─────────────────────────
-# One bucket; object types are isolated by prefix:
-#   relief-attachments/  ngo-documents/  delivery-proofs/  audit-reports/
 CORS_CONFIG='{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","PUT","POST","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000}]}'
-
 S3_BUCKET="warmthos-storage"
+
 aws_cmd s3 mb "s3://$S3_BUCKET" >/dev/null 2>&1 || true
 aws_cmd s3api put-bucket-cors --bucket "$S3_BUCKET" --cors-configuration "$CORS_CONFIG" >/dev/null || true
 echo "Configured S3 bucket $S3_BUCKET"
 
-# ── 4. Secrets Manager placeholder ────────────────────────────────────────────
 aws_cmd secretsmanager create-secret \
   --name "warmthos/local/app-secrets" \
   --secret-string '{"JWT_SECRET":"<local-jwt-secret>","INTERNAL_SERVICE_SECRET":"<local-internal-secret>"}' \
   >/dev/null 2>&1 || true
 echo "Configured Secrets Manager secret warmthos/local/app-secrets"
 
-# ── 5. DynamoDB Tables & GSIs ─────────────────────────────────────────────────
 table_exists() {
   aws_cmd dynamodb describe-table --table-name "$1" >/dev/null 2>&1
 }

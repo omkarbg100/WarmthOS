@@ -1,5 +1,10 @@
 # Remaining Work — Full Audit
 
+> **Historical document:** This audit reflects the retired multi-service
+> architecture. The current runtime is `frontend + api + ai-agent +
+> localstack`; see [`architecture.md`](architecture.md) for current state.
+> Frontend password reset and email verification are explicitly out of scope.
+
 Honest inventory of what is **implemented & verified**, what is
 **implemented but unverified**, what is **incomplete**, and what is
 **not started**, reconciled against every checklist item in

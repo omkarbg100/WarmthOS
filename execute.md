@@ -1,5 +1,7 @@
 # WarmthOS — Step-by-Step Build & Execution Plan
 
+> Current runtime note: the implementation has been simplified to `frontend`, `api`, `ai-agent`, and `localstack`; the microservice/queue/workflow steps below are historical build notes.
+
 > Based on [`Readme.md`](./Readme.md) and [`WarmthOS_AWS_Architecture (2).drawio`](./WarmthOS_AWS_Architecture%20(2).drawio), structured as strictly independent microservices (`backend/gateway`, `backend/services/*`, `frontend`, `infra`, `.github/workflows`) with no shared backend code layer.
 >
 > **Current status:** original checkboxes below are the build plan; verified
@@ -163,7 +165,7 @@ Implement the standalone primary domain microservice handling relief requests, i
 
 ---
 
-### Step 5 — AI Agent Service (`backend/services/ai-agent/` — Python + Strands Agents SDK + Amazon Bedrock)
+### Step 5 — AI Agent Service (`backend/ai-agent/` — Python + Strands Agents SDK + Amazon Bedrock)
 Build the standalone Python AI service that analyzes requests and produces grounded, explainable recommendations without performing consequential writes.
 
 - [ ] **5.1 FastAPI App & Bedrock Setup**

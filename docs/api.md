@@ -1,9 +1,13 @@
 # HTTP API Reference
 
-All frontend traffic goes through the **Gateway** at
-`http://localhost:3000/api` (local). AWS: ALB → Gateway `/api/*`. Every
+> **Current runtime:** These endpoints are served by the unified `api`
+> service (`backend/api`) at `http://localhost:3000/api` locally and
+> by ALB → `api` in AWS. The Gateway and per-domain services are retired.
+
+All frontend traffic goes through the unified **API** at
+`http://localhost:3000/api` (local). AWS: ALB → `api` `/api/*`. Every
 endpoint except `POST /api/auth/register`, `POST /api/auth/login`, health,
-and gateway `/api/health/services` requires `Authorization: Bearer <JWT>`
+and `/api/health/services` requires `Authorization: Bearer <JWT>`
 (Cognito JWT in `APP_ENV=aws`; local HS256 JWT in `APP_ENV=local`).
 
 Common headers: `content-type: application/json`, `x-correlation-id`
@@ -11,7 +15,7 @@ Common headers: `content-type: application/json`, `x-correlation-id`
 validated (Zod server-side; frontend client-side); `429` rate limited per
 IP/user (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX_REQUESTS`); `helmet`;
 CORS `CORS_ORIGIN`. Client-supplied `x-user-*`, `x-internal-secret`,
-`x-ngo-ids` headers are stripped; gateway injects verified identity.
+`x-ngo-ids` headers are stripped; the API injects verified identity.
 
 **Error envelope**
 
@@ -24,8 +28,8 @@ Codes include `UNAUTHORIZED`, `INVALID_TOKEN`, `FORBIDDEN`, `NOT_FOUND`,
 `INVALID_STATE`, `REQUEST_NOT_FOUND`, `NGO_NOT_FOUND`, `EMAIL_EXISTS`,
 `RATE_LIMITED`, `UPSTREAM_ERROR`, `INTERNAL_ERROR`. `422
 VALIDATION_FAILED` responses carry `err.details` = failed matching checks;
-Relief Core attaches them, Admin surfaces them, and the Gateway serializes
-`details` back to callers.
+the relief/admin modules attach them and the unified API serializes `details`
+back to callers.
 
 **Roles.** `CITIZEN`, `NGO`, `VOLUNTEER`, `ADMIN`. Admin routes require
 `ADMIN`; approval also permits authorized `NGO` scope; NGO routes scope to
@@ -33,15 +37,14 @@ own `ngoIds`; volunteer routes scope to `vol_<userId>` assignments.
 
 ---
 
-## Gateway (`/api`, port 3000)
+## Unified API (`/api`, port 3000)
 
 ### Health
-- `GET /health` → `{ status:"ok", service:"gateway", timestamp }`
-- `GET /api/health/services` → aggregated `auth/relief/ai/admin/
-  notifications` `UP|DOWN|DEGRADED` + status codes
-- `GET /health` on every downstream service
+- `GET /health` → `{ status:"ok", service:"warmthos-api", timestamp }`
+- `GET /api/health/services` → in-process modules + AI URL
+- `GET /health` on `ai-agent` (`:3003`)
 
-### Auth passthrough (`/api/auth/*`, see Auth service; `register` + `login`
+### Auth (`/api/auth/*`, see merged auth module; `register` + `login`
 public; rest authenticated)
 
 ### Relief passthrough (`/api/relief/*`, authenticated; see Relief Core)
@@ -70,7 +73,7 @@ Notification)
   email format; name required. In `APP_ENV=aws`, Cognito should create the
   identity; this endpoint syncs profile.
 - `POST /api/auth/login` `{ email, password }` → `{ user, token }`
-  (local JWT; `needsVerification` surfaced by frontend in Cognito mode).
+  (local JWT; AWS mode uses the Cognito session instead).
 
 ### Authenticated
 - `POST /api/auth/sync` `{ name?, role? }` — sync Cognito identity → DynamoDB
@@ -124,7 +127,7 @@ Notification)
   `LOW|MEDIUM|HIGH|CRITICAL`; `quantity` positive integer; optional
   coordinates; `region`; `description`. Status `SUBMITTED`; `requestId=
   req_…`; `citizenId`, `citizenName`, `citizenEmail` from verified
-  identity; geocode; `REQUEST_SUBMITTED`; SQS `AI_ANALYSIS_REQUESTED`;
+  identity; geocode; `REQUEST_SUBMITTED`; in-process AI dispatch;
   photos optional.
 - `GET /api/relief/requests` `?status=&region=&…` — role-scoped list
   (citizen own; NGO matched/recommended; admin all; volunteer assigned)
@@ -139,13 +142,13 @@ stock per `ngoId` + `category`; `availableQuantity`, `reservedQuantity`,
 `region`, timestamps)
 - `GET /api/relief/inventory/summary/regional` `?region=&category=`
   → `{ region, category, totals, items }`; totals `available`, `reserved`,
-  `lowStock`, … per category; Redis-cached; regional deficits
+  `lowStock`, … per category; TTL-cached; regional deficits
 - `GET /api/relief/inventory/:ngoId` → `{ items }`
 - `POST /api/relief/inventory/:ngoId`
   `{ category, availableQuantity, region? }` `201 { item }`. NGO users can
   only manage NGOs in `ngoIds`. Upsert **sets** `availableQuantity`
   (preserves `reservedQuantity`, `createdAt`; `RESTOCK` history delta).
-  ADMIN unrestricted (gateway role + service checks).
+  ADMIN unrestricted (API role + module checks).
 
 ### Recommendations
 - `GET /api/relief/recommendations` `?requestId=` or `?ngoId=&status=`
@@ -193,9 +196,6 @@ matching; `PENDING_APPROVAL` set after AI.)
 - `GET /internal/relief/recommendations/:requestId`
 - `POST /internal/relief/approve` — `{ requestId, ngoId, volunteerId,
   volunteerName?, actorId? }` → `{ assignment, validation }`
-- `POST /internal/relief/requests/:id/task-token` `{ taskToken, recommendation?,
-  inventory? }` — records the Step Functions task token on the request
-  (called by the admin-audit workflow-events consumer).
 - `POST /internal/relief/reject` — `{ requestId, reason?, actorId? }`
 - `POST /internal/relief/checks/low-inventory` → `{ checked, alerts,
   threshold, items }`
@@ -214,8 +214,8 @@ matching; `PENDING_APPROVAL` set after AI.)
 - `POST /api/ai/assistant` `{ question, context? }` → `{ answer, model }`
   (operational Q&A for NGO/Admin; approved read tools; no writes).
 - `GET /health` → `{ aiMode, appEnv, … }`. **Currently `aiMode=mock`.**
-  LLM: Amazon Bedrock Anthropic Claude 3.5 Sonnet
-  (`anthropic.claude-3-5-sonnet-20240620-v1:0`, `BEDROCK_MODEL_ID`) when
+  LLM: Amazon Bedrock Amazon Nova 2 Lite
+  (`global.amazon.nova-2-lite-v1:0`, `BEDROCK_MODEL_ID`) when
   `AI_MODE=bedrock`; otherwise deterministic `mock-deterministic`.
 
 ---
@@ -237,17 +237,14 @@ matching; `PENDING_APPROVAL` set after AI.)
   `assistanceType`, `quantity`, `urgency`, citizen context; NGO scope
   filtered to eligible `ngoId`s for NGO role)
 - `POST /api/admin/recommendations/:requestId/approve`
-  `{ requestId(path), ngoId, volunteerId, volunteerName?, taskToken? }`
-  → `{ assignment, validation, ... }`. With `taskToken`, Admin only calls
-  Step Functions `SendTaskSuccess` and `AssignResources` performs the single
-  re-validation + reserve + assign + `REQUEST_APPROVED` notification.
-  Without a token, Admin calls Relief Core `/internal/relief/approve` inline.
+  `{ requestId(path), ngoId, volunteerId, volunteerName? }`
+  → `{ assignment, validation, ... }`. Admin calls the relief module's
+  `approvalService` inline for re-validation + reserve + assign +
+  `REQUEST_APPROVED` notification.
   `422 VALIDATION_FAILED` (with `details`), `409`, `403`, `400`.
-  `SendTaskFailure` is sent if the `SendTaskSuccess` callback itself fails.
 - `POST /api/admin/recommendations/:requestId/reject`
-  `{ reason?, taskToken? }`; audit `REQUEST_REJECTED`; notification
-  `REQUEST_REJECTED`; `SendTaskFailure` when `taskToken`; request
-  `REJECTED`.
+  `{ reason? }`; audit `REQUEST_REJECTED`; notification
+  `REQUEST_REJECTED`; request `REJECTED`.
 - `GET /api/admin/operations/overview` → rich operations KPIs: request
   status counts (`pending`, `submitted`, `assigned`, `inTransit`,
   `delivered`, `rejected`, `cancelled`, `total`), `pendingNgos`,
@@ -271,12 +268,12 @@ matching; `PENDING_APPROVAL` set after AI.)
   requests older than `PENDING_REQUEST_SLA_MINUTES` /
   `pendingRequestSlaMinutes` (default 15); audit
   `PENDING_REQUEST_SLA_CHECK`; notifications `PENDING_REQUEST_SLA`;
-  `{ checked, breached, slaMinutes, requests }`; EventBridge
-  `warmthos-pending-request-sla` (rate 15 minutes).
+  `{ checked, breached, slaMinutes, requests }`; exposed as an internal
+  check endpoint (no EventBridge rule in the current stack).
 
 ---
 
-## Notification (`/api/notifications`, port 3005; authenticated)
+## Notifications (`/api/notifications`, merged module; authenticated)
 
 - `GET /api/notifications` → `{ notifications }` (recipient scope incl.
   NGO ids, `vol_<userId>`, `admins`; `notificationId`, `event`, `message`,
@@ -295,26 +292,16 @@ matching; `PENDING_APPROVAL` set after AI.)
   — manual event injection; body `{ event, recipientId, recipientRole,
   requestId?, assignmentId?, message, … }`; `eventId`/`idempotencyKey`
   generated `manual_<ts>`; duplicates ignored via `warmthos-processed-events`.
-- **Events (emitted upstream / supported by notification service):**
+- **Events (emitted upstream / supported by notifications module):**
   `REQUEST_SUBMITTED`, `AI_ANALYSIS_COMPLETED`, `REQUEST_APPROVED`,
   `REQUEST_REJECTED`, `ASSIGNMENT_CREATED`, `DELIVERY_COMPLETED`,
   `NGO_VERIFICATION`, `NGO_RECOMMENDATION`, `LOW_INVENTORY`,
   `PENDING_REQUEST_SLA`, `EXPIRED_ASSIGNMENT`, `WORKFLOW_FAILED`,
   `NOTIFICATION`, scheduled checks. (Any `event` / `type` string is
   accepted and recorded.) **Channels:** preference-aware in-app records;
-  per-event + per-user `inApp` filtering. **Consumes**
-  `warmthos-notifications-queue`;
-  `warmthos-notifications-dlq`; retries `maxReceiveCount=3`.
+  per-event + per-user `inApp` filtering. Events are dispatched
+  in-process by the unified API (no queue or DLQ).
   **Audit** events recorded.
-
----
-
-## Workflow Runner (`:3006`; `x-internal-secret` for upstream)
-- `GET /health` (reports `local-poller` vs `stepfunctions-trigger` mode).
-- Internal consumption only; no public API. In `local` mode it consumes
-  `warmthos-ai-analysis-queue`, calls AI + Relief Core; in `stepfunctions`
-  mode (ECS/AWS) it starts one Step Functions execution per message.
-  `infra/scripts/sqs-to-stepfunctions.mjs` remains a standalone reference.
 
 ---
 

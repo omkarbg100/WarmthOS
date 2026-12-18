@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 // WarmthOS end-to-end lifecycle verification against a running local or AWS stack.
-// Required: gateway API base URL (BASE_URL), e.g. http://localhost:3000/api
-// Optional: CHECK_DLQ=1 + SQS_*_DLQ_URL values + AWS_ENDPOINT_URL + credentials.
-import { createRequire } from 'node:module';
-import path from 'node:path';
+// Required: unified API base URL (BASE_URL), e.g. http://localhost:3000/api
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000/api';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,45 +23,23 @@ async function putBytes(uploadUrl, fileName, contentType, body) {
   if (!resp.ok) throw new Error(`S3 PUT ${fileName} -> ${resp.status}: ${await resp.text()}`);
 }
 
-async function checkDlqs() {
-  if (process.env.CHECK_DLQ !== '1') return;
-  const queues = [
-    process.env.SQS_AI_ANALYSIS_DLQ_URL,
-    process.env.SQS_NOTIFICATIONS_DLQ_URL,
-    process.env.SQS_WORKFLOW_EVENTS_DLQ_URL,
-    process.env.SQS_AI_ANALYSIS_QUEUE_DLQ_URL,
-    process.env.SQS_NOTIFICATIONS_QUEUE_DLQ_URL,
-    process.env.SQS_WORKFLOW_EVENTS_QUEUE_DLQ_URL,
-  ].filter(Boolean);
-  if (!queues.length) throw new Error('CHECK_DLQ=1 but no SQS_*_DLQ_URL values were provided');
-
-  const require = createRequire(path.resolve('backend/services/notification/package.json'));
-  const { SQSClient, ReceiveMessageCommand } = require('@aws-sdk/client-sqs');
-  const sqs = new SQSClient({
-    region: process.env.AWS_REGION || 'us-east-1',
-    endpoint: process.env.AWS_ENDPOINT_URL || undefined,
-    credentials: process.env.AWS_ENDPOINT_URL
-      ? { accessKeyId: process.env.AWS_ACCESS_KEY_ID || 'test', secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || 'test' }
-      : undefined,
-  });
-
-  for (const QueueUrl of queues) {
-    const resp = await sqs.send(new ReceiveMessageCommand({ QueueUrl, MaxNumberOfMessages: 1, VisibilityTimeout: 0, WaitTimeSeconds: 0 }));
-    if (resp.Messages?.length) throw new Error(`DLQ not empty: ${QueueUrl} (${resp.Messages.length} message(s) received)`);
-    console.log(`  DLQ empty: ${QueueUrl}`);
-  }
-}
-
 async function main() {
-  console.log('1) Register citizen, NGO, volunteer, admin + S3 photo flow');
+  console.log('1) Register citizen, NGO, volunteer + S3 photo flow');
   const citizen = await req('POST', '/auth/register', { name:'Citizen E2E', email:`citizen_${runId}@test.local`, password:'password123', role:'CITIZEN', region:'Delhi' });
   const ngoUser = await req('POST', '/auth/register', { name:'NGO E2E', email:`ngo_${runId}@test.local`, password:'password123', role:'NGO', region:'Delhi' });
   const volunteerUser = await req('POST', '/auth/register', { name:'Volunteer E2E', email:`vol_${runId}@test.local`, password:'password123', role:'VOLUNTEER', region:'Delhi' });
-  const admin = await req('POST', '/auth/register', { name:'Admin E2E', email:`admin_${runId}@test.local`, password:'password123', role:'ADMIN', region:'Delhi' });
+  let adminToken = process.env.ADMIN_ACCESS_TOKEN || '';
+  if (!adminToken && (process.env.APP_ENV || 'local') !== 'aws') {
+    const { signLocalJwt } = await import('../../backend/api/lib/jwt.js');
+    adminToken = await signLocalJwt(
+      { jwtSecret: process.env.JWT_SECRET || '<local-jwt-secret>', jwtExpiresIn: '1h' },
+      { userId: 'admin_e2e', role: 'ADMIN', email: `admin_${runId}@test.local` },
+    );
+  }
+  if (!adminToken) throw new Error('ADMIN_ACCESS_TOKEN is required when APP_ENV=aws');
 
   const citizenToken = citizen.token;
   const volunteerToken = volunteerUser.token;
-  const adminToken = admin.token;
   let ngoToken = ngoUser.token;
 
   const volunteer = await req('POST', '/auth/volunteers/profile', { name:'Volunteer E2E', region:'Delhi', latitude:28.62, longitude:77.21, availability:'AVAILABLE' }, volunteerToken);
@@ -147,9 +122,6 @@ async function main() {
   }
   const exported = await req('POST', '/admin/reports/export', {}, adminToken);
   if (!exported.downloads?.json || !exported.downloads?.csv) throw new Error('Audit CSV + JSON export missing');
-
-  console.log('7) Check DLQs');
-  await checkDlqs();
 
   console.log('\nE2E PASSED');
 }

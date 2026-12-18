@@ -4,47 +4,15 @@ import { useAuth } from '../../context/AuthContext';
 import PublicNav from '../../components/PublicNav';
 
 export default function Register() {
-  const { register, confirmEmail, resendVerification } = useAuth(); const nav = useNavigate();
+  const { register } = useAuth(); const nav = useNavigate();
   const [form,setForm]=useState({name:'',email:'',password:'',role:'CITIZEN',region:'Delhi'});
   const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
-  const [needsVerification,setNeedsVerification]=useState(false); const [code,setCode]=useState('');
   const set=(k)=>(e)=>setForm({...form,[k]:e.target.value});
 
   const submit=async(e)=>{
     e.preventDefault(); setErr(''); setBusy(true);
-    try {
-      const result=await register(form);
-      if (result?.needsVerification) { setNeedsVerification(true); return; }
-      nav('/login');
-    } catch(e){ setErr(e.message);} finally{setBusy(false);}
+    try { await register(form); nav('/login'); } catch(e){ setErr(e.message);} finally{setBusy(false);}
   };
-
-  const verify=async(e)=>{
-    e.preventDefault(); setErr(''); setBusy(true);
-    try { await confirmEmail(form.email, code); nav('/login'); } catch(e){ setErr(e.message);} finally{setBusy(false);}
-  };
-
-  const resend=async()=>{ setErr(''); try{ await resendVerification(form.email); } catch(e){ setErr(e.message);} };
-
-  if (needsVerification) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-slate-100">
-        <PublicNav />
-        <div className="px-4 pt-28 pb-10 flex items-center">
-          <div className="mx-auto max-w-lg w-full card">
-            <h1 className="text-2xl font-bold">Verify your email</h1>
-            <p className="mt-1 text-sm text-slate-400">Enter the verification code sent to {form.email}.</p>
-            <form className="mt-6 grid gap-4" onSubmit={verify}>
-              <div><label className="label">Verification code</label><input className="input" value={code} onChange={e=>setCode(e.target.value)} required inputMode="numeric" /></div>
-              {err && <p className="text-sm text-rose-400">{err}</p>}
-              <button className="btn-primary" disabled={busy}>{busy?'Verifying...':'Verify email'}</button>
-            </form>
-            <button className="mt-4 text-sm text-amber-300 underline" type="button" onClick={resend}>Resend code</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">

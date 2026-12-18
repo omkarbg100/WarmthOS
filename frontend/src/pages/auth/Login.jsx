@@ -1,12 +1,20 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { demoAccounts, roleHomePath } from '../../config/demo';
 import PublicNav from '../../components/PublicNav';
 
 export default function Login() {
   const { login } = useAuth(); const nav = useNavigate();
   const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
-  const submit = async (e)=>{ e.preventDefault(); setErr(''); setBusy(true); try { const result=await login(email,password); if (result?.needsVerification) { setErr('Please verify your email before signing in.'); return; } const user=result; nav(user.role==='ADMIN'?'/admin':user.role==='NGO'?'/ngo':user.role==='VOLUNTEER'?'/volunteer':'/citizen'); } catch(e){ setErr(e.message); } finally{ setBusy(false);} };
+  const [demoBusy,setDemoBusy]=useState('');
+  const submit = async (e)=>{ e.preventDefault(); setErr(''); setBusy(true); try { const user=await login(email,password); nav(roleHomePath(user.role)); } catch(e){ setErr(e.message); } finally{ setBusy(false);} };
+  const demoLogin = async (account)=>{
+    setErr(''); setBusy(true); setDemoBusy(account.role);
+    try { const user=await login(account.email, account.password); nav(roleHomePath(user.role)); }
+    catch(e){ setErr(e.message || `${account.label} demo login failed`); }
+    finally { setBusy(false); setDemoBusy(''); }
+  };
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <PublicNav />
@@ -34,6 +42,25 @@ export default function Login() {
               {err && <p className="text-sm text-rose-400">{err}</p>}
               <button className="btn-primary w-full" disabled={busy}>{busy?'Signing in...':'Sign in'}</button>
             </form>
+            {demoAccounts.length > 0 && (
+              <div className="mt-6 border-t border-slate-800 pt-4">
+                <p className="text-sm font-medium text-slate-300">Demo access</p>
+                <p className="mt-1 text-xs text-slate-500">Sign in with a configured demo account for each role.</p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {demoAccounts.map((account) => (
+                    <button
+                      key={account.role}
+                      type="button"
+                      className="btn-secondary"
+                      disabled={busy}
+                      onClick={() => demoLogin(account)}
+                    >
+                      {demoBusy === account.role ? 'Signing in...' : `${account.label} demo`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <p className="mt-4 text-sm text-slate-400">No account? <Link className="text-amber-300 underline" to="/register">Register</Link></p>
           </div>
         </div>

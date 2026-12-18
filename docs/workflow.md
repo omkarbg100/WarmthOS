@@ -1,5 +1,7 @@
 # Workflow Orchestration
 
+> Current runtime note: AI analysis and notifications are dispatched in-process by `backend/api`; the Step Functions, SQS, EventBridge, and workflow-runner details below are historical design notes.
+
 ## 1. Two runtime modes
 
 - **Local (`APP_ENV=local`):** in-process **Workflow Runner**

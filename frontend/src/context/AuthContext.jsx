@@ -67,8 +67,8 @@ export function AuthProvider({ children }) {
       const result = await signIn({ username: email, password });
       const step = result?.nextStep?.signInStep;
       if (!result.isSignedIn) {
-        if (step === 'CONFIRM_SIGN_UP') return { needsVerification: true, email };
-        if (step === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') throw new Error('New password required; please reset your password.');
+        if (step === 'CONFIRM_SIGN_UP') throw new Error('Account is not active. Contact an administrator.');
+        if (step === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') throw new Error('New password required. Contact an administrator.');
         if (step === 'CONFIRM_SIGN_IN_WITH_TOTP_CODE' || step === 'CONFIRM_SIGN_IN_WITH_SMS_CODE' || step === 'CONFIRM_SIGN_IN_WITH_EMAIL_CODE') throw new Error('Multi-factor verification is required.');
         throw new Error(`Additional sign-in step required: ${step || 'UNKNOWN'}`);
       }
@@ -97,11 +97,10 @@ export function AuthProvider({ children }) {
           },
         },
       });
-      return {
-        needsVerification: !result.isSignUpComplete,
-        email: payload.email,
-        role: payload.role || 'CITIZEN',
-      };
+      if (!result.isSignUpComplete) {
+        throw new Error('Account created but not active. Contact an administrator.');
+      }
+      return { email: payload.email, role: payload.role || 'CITIZEN' };
     }
 
     const { data } = await api.post('/auth/register', payload);
@@ -112,25 +111,13 @@ export function AuthProvider({ children }) {
     return data;
   };
 
-  const confirmEmail = async (email, code) => {
-    const { confirmSignUp } = await authApi();
-    await confirmSignUp({ username: email, confirmationCode: code });
-    return true;
-  };
-
-  const resendVerification = async (email) => {
-    const { resendSignUpCode } = await authApi();
-    await resendSignUpCode({ username: email });
-    return true;
-  };
-
   const logout = () => {
     setToken(''); setUser(null); setAuthToken(null); localStorage.removeItem(STORAGE_KEY);
     if (isCognitoMode) { authApi().then(({ signOut }) => signOut()).catch(() => {}); }
   };
 
   const value = useMemo(
-    () => ({ token, user, loading, login, register, confirmEmail, resendVerification, logout, isAuthed: !!token && !!user, authMode: isCognitoMode ? 'aws' : 'local' }),
+    () => ({ token, user, loading, login, register, logout, isAuthed: !!token && !!user, authMode: isCognitoMode ? 'aws' : 'local' }),
     [token, user, loading],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

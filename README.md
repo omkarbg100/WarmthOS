@@ -8,6 +8,15 @@ The platform helps identify people in need, manage relief requests, coordinate a
 
 It uses AI agents to analyse requests, assess urgency, recommend resource allocation, and assist in coordinating relief operations.
 
+### Current Runtime
+
+The current implementation uses four local containers: `frontend`, `api`,
+`ai-agent`, and `localstack` (DynamoDB, S3, Secrets Manager). The unified
+`backend/api` contains auth, relief, admin/audit, and notifications;
+`backend/ai-agent` remains a separate Python service. Redis, SQS/SNS,
+Step Functions, EventBridge, and the old gateway/workflow-runner services are
+no longer part of the running stack.
+
 ### Key Features
 
 - Citizen relief request submission.
@@ -27,11 +36,11 @@ Full documentation lives in [`docs/`](./docs/README.md):
 |---|---|
 | [docs/architecture.md](./docs/architecture.md) | System architecture, layers, data flow, security, scalability, deployment |
 | [docs/services.md](./docs/services.md) | All microservices, responsibilities, routes, data ownership |
-| [docs/api.md](./docs/api.md) | HTTP API reference (gateway + downstream + internal) |
+| [docs/api.md](./docs/api.md) | Unified API routes, internal endpoints, auth and errors |
 | [docs/ai-agent.md](./docs/ai-agent.md) | **Which LLM is used**, AI modes, tools, schemas, safety, fallbacks |
-| [docs/workflow.md](./docs/workflow.md) | Step Functions, local runner, SQS triggers, scheduled checks, human approval |
+| [docs/workflow.md](./docs/workflow.md) | Current in-process flow plus historical queue/workflow notes |
 | [docs/frontend.md](./docs/frontend.md) | React app, roles, pages, routing, auth, uploads |
-| [docs/data-model.md](./docs/data-model.md) | DynamoDB tables + GSIs, S3 buckets, SQS, lifecycles |
+| [docs/data-model.md](./docs/data-model.md) | DynamoDB tables + GSIs, S3 keys, request/assignment lifecycles |
 | [docs/local-development.md](./docs/local-development.md) | Run locally, Docker, testing, E2E, troubleshooting |
 | [docs/configuration.md](./docs/configuration.md) | Environment variables, local vs AWS, secrets |
 | [docs/infrastructure.md](./docs/infrastructure.md) | LocalStack, Terraform, IAM, monitoring, secrets, CI/CD |
@@ -40,7 +49,7 @@ Full documentation lives in [`docs/`](./docs/README.md):
 | [docs/remaining-work.md](./docs/remaining-work.md) | **What is remaining**, checklist audit, known gaps, bugs fixed |
 
 **LLM:** currently `AI_MODE=mock` (no LLM called); when `AI_MODE=bedrock`,
-**Amazon Bedrock Anthropic Claude 3.5 Sonnet** `anthropic.claude-3-5-sonnet-20240620-v1:0`
+**Amazon Bedrock Amazon Nova 2 Lite** `global.amazon.nova-2-lite-v1:0`
 (`BEDROCK_MODEL_ID`, region `AWS_REGION`; Strands Agents SDK; read-only
 tools; human approval + backend re-validation). See
 [docs/ai-agent.md](./docs/ai-agent.md).
@@ -61,13 +70,13 @@ tools; human approval + backend re-validation). See
 | Container Registry | Amazon ECR |
 | Database | Amazon DynamoDB |
 | Object Storage | Amazon S3 |
-| Cache | Amazon ElastiCache (Redis) |
-| Messaging | Amazon SQS |
-| Workflow Orchestration | AWS Step Functions |
-| Event Management | Amazon EventBridge |
+| Cache | In-process TTL cache |
+| Messaging | In-process events |
+| Workflow Orchestration | In-process AI dispatch |
+| Event Management | In-process notification routing |
 | Authentication | Amazon Cognito |
 | Load Balancing | Application Load Balancer |
-| Frontend Hosting | AWS Amplify |
+| Frontend Hosting | Amazon S3 |
 | CDN | Amazon CloudFront |
 | Monitoring | Amazon CloudWatch, AWS X-Ray |
 
@@ -75,18 +84,19 @@ tools; human approval + backend re-validation). See
 
 ## 3. System Architecture
 
-WarmthOS follows a microservices-based, event-driven architecture.
-
-Each microservice is independently developed and containerised using Docker. The containers are deployed and managed through Amazon ECS Fargate.
+WarmthOS currently follows a small service architecture: one React frontend,
+one unified Node API, one Python AI agent, and LocalStack for local AWS
+services. External AWS deployments can place the same containers behind an
+Application Load Balancer.
 
 ### Architecture Layers
 
 1. **Client Layer:** React frontend for citizens, NGOs, volunteers, and administrators.
-2. **Frontend and Identity Layer:** Amplify, CloudFront, and Cognito.
+2. **Frontend and Identity Layer:** S3 + CloudFront, and Cognito.
 3. **Traffic Management Layer:** Application Load Balancer.
-4. **Application Layer:** Node.js and Python microservices running on ECS Fargate.
-5. **AI and Workflow Layer:** Strands Agents, Bedrock, SQS, and Step Functions.
-6. **Data Layer:** DynamoDB, S3, and Redis.
+4. **Application Layer:** unified Node API and Python AI agent.
+5. **AI Layer:** Strands Agents and Bedrock (mock locally).
+6. **Data Layer:** DynamoDB, S3, and Secrets Manager.
 7. **Security and Monitoring Layer:** IAM, Secrets Manager, CloudWatch, and X-Ray.
 
 ### Architecture Flow
@@ -97,41 +107,21 @@ Each microservice is independently developed and containerised using Docker. The
                     v
               REACT FRONTEND
                     |
-              AWS AMPLIFY
-                    |
-              CLOUDFRONT
-                    |
-              AMAZON COGNITO
+       ALB (AWS) / nginx (local)
                     |
                     v
-          APPLICATION LOAD BALANCER
+           UNIFIED API (Node.js, :3000)
+           - auth/profile + relief + admin/audit + notifications modules
+           - identity verification, validation, rate limiting
                     |
-                    v
-             ECS FARGATE CLUSTER
-                    |
-             API GATEWAY SERVICE
-              (Node.js)
-                    |
-       +------------+------------+
-       |            |            |
-       v            v            v
-  AUTH/PROFILE   RELIEF CORE   ADMIN/AUDIT
-   (Node.js)     (Node.js)     (Node.js)
-       |            |
-       |            +----------------+
-       |                             |
-       v                             v
-   DYNAMODB                    SQS QUEUE
-                                   |
-                                   v
-                             STEP FUNCTIONS
-                                   |
-                                   v
-                              AI AGENT
-                              (Python)
-                                   |
-                                   v
-                             AMAZON BEDROCK
+       +------------+-------------------+
+       |                                |
+       v                                v
+  DYNAMODB / S3 /              AI AGENT (Python, :3003)
+  SECRETS MANAGER /                    |
+  AMAZON LOCATION                      v
+                           AMAZON BEDROCK (AWS) /
+                           DETERMINISTIC MOCK (local)
                                    |
                                    v
                          AI RECOMMENDATIONS
@@ -146,76 +136,36 @@ Each microservice is independently developed and containerised using Docker. The
                          RELIEF ASSIGNMENT
                                    |
                                    v
-                           NOTIFICATION SERVICE
-                               (Node.js)
-                                    |
-                                    v
+                    IN-PROCESS NOTIFICATION ROUTING
+                                   |
+                                   v
                               IN-APP INBOX
 ```
 
 ---
 
-## 4. Backend Microservices
+## 4. Backend Services
 
-The backend is divided into six independent microservices.
+The backend has two deployable services: the unified API and the AI agent.
 
-### 4.1 API Gateway Service – Node.js
+### 4.1 Unified API Service – Node.js
 
-This is our custom-built backend entry point.
-
-Responsibilities:
-
-- Receives requests from the frontend through the ALB.
-- Routes requests to the appropriate microservice.
-- Handles request validation and common middleware.
-- Coordinates communication between backend services.
-- Provides a consistent API interface to the frontend.
-
-Example:
-
-```text
-POST /api/relief/create
-       |
-       v
-API Gateway Service
-       |
-       v
-Relief Core Service
-```
-
-Note: This is our own Node.js microservice, not the managed AWS API Gateway service.
-
-### 4.2 Authentication / Profile Service – Node.js
-
-Responsible for user-related operations and profile management.
+`backend/api` is the single backend entry point.
 
 Responsibilities:
 
-- User profile creation and management.
-- Citizen and volunteer profiles.
-- NGO registration and verification.
-- Role and permission management.
-- User preferences.
+- User registration, login, profiles, and role/permission checks.
+- Relief request creation, validation, media uploads, and status tracking.
+- Inventory, matching validation, approvals, assignments, and delivery.
+- Admin verification, operations overview, reports, and immutable audit.
+- In-app notification storage, preferences, and event routing.
+- In-process AI analysis dispatch to the AI agent.
+- Amazon Cognito JWT verification in AWS; local HS256 JWT locally.
 
-Amazon Cognito handles authentication, while this service handles application-specific profile and role information.
+It uses DynamoDB, S3, Secrets Manager, and Amazon Location, with an
+in-process TTL cache instead of Redis.
 
-### 4.3 Relief Core Service – Node.js
-
-This is the primary business-logic service.
-
-Responsibilities:
-
-- Create and manage relief requests.
-- Manage available resources and inventory.
-- Match requests with suitable NGOs.
-- Coordinate volunteer assignments.
-- Track request status.
-- Validate AI recommendations.
-- Manage relief distribution operations.
-
-It interacts primarily with DynamoDB, S3, Redis, and the AI workflow.
-
-### 4.4 AI Agent Service – Python
+### 4.2 AI Agent Service – Python
 
 This service contains the AI intelligence of WarmthOS.
 
@@ -232,44 +182,17 @@ Responsibilities:
 
 The AI agent provides recommendations. Backend business rules and authorised humans control actual consequential actions.
 
-### 4.5 Notification Service – Node.js
-
-Responsible for communicating updates to platform users.
-
-Responsibilities:
-
-- Relief request updates.
-- Volunteer assignment notifications.
-- NGO alerts.
-- Approval and rejection notifications.
-- Distribution status updates.
-
-In-app notification records are stored for platform users.
-
-### 4.6 Admin / Audit Service – Node.js
-
-Responsible for administrative operations and audit management.
-
-Responsibilities:
-
-- NGO verification and approval.
-- Review of relief requests.
-- Human review of AI recommendations.
-- Assignment approval and rejection.
-- Monitoring relief operations.
-- Maintaining audit records.
-
 ---
 
 ## 5. AWS Infrastructure
 
-### 5.1 AWS Amplify
+### 5.1 Amazon S3 (Frontend)
 
-Hosts the React frontend.
+Hosts the React frontend build output (`frontend/dist`).
 
-- Frontend deployment.
-- GitHub-based deployment workflow.
-- Managed hosting.
+- Private frontend bucket with public access blocked.
+- Uploaded by the GitHub Actions deployment workflow.
+- Served through CloudFront using Origin Access Control.
 
 ### 5.2 Amazon CloudFront
 
@@ -277,9 +200,9 @@ Provides content delivery through AWS edge locations.
 
 - Faster frontend loading.
 - Static asset caching.
-- HTTPS delivery.
-
-Amplify Hosting already integrates with CloudFront.
+- Default HTTPS delivery without a custom domain.
+- Routes `/api/*` requests to the ALB with caching disabled.
+- SPA fallback for client-side routes.
 
 ### 5.3 Amazon Cognito
 
@@ -295,16 +218,17 @@ The frontend uses the AWS Amplify SDK to communicate with Cognito.
 
 ### 5.4 Application Load Balancer
 
-Acts as the entry point for backend traffic.
+Acts as the entry point for backend traffic from CloudFront.
 
-- Receives HTTPS requests.
-- Routes traffic to the API Gateway microservice.
+- Receives HTTP traffic from CloudFront (HTTPS terminates at CloudFront).
+- Routes `/api/*` traffic to the unified API service.
+- Routes `/api/ai/*` traffic to the AI agent.
 - Performs health checks.
 - Distributes traffic across healthy ECS tasks.
 
 ### 5.5 Amazon ECS with Fargate
 
-Runs our containerised backend microservices.
+Runs the unified API and AI agent containers.
 
 - Deploys Docker containers.
 - Manages application tasks.
@@ -313,9 +237,9 @@ Runs our containerised backend microservices.
 
 ### 5.6 Amazon ECR
 
-Stores Docker images for our microservices.
+Stores Docker images for the deployable backend services.
 
-Each service has its own container image.
+The current images are `warmthos-api` and `warmthos-ai-agent`.
 
 ### 5.7 Amazon DynamoDB
 
@@ -341,65 +265,15 @@ Examples:
 - Relief distribution evidence.
 - Reports and exports.
 
-### 5.9 Amazon ElastiCache – Redis
+### 5.9 Removed Components
 
-Used for caching and frequently accessed information.
+The current stack does not include ElastiCache/Redis, SQS/SNS, Step Functions, or
+EventBridge. AI analysis and notifications are dispatched in-process by the
+unified API. LocalStack provides only DynamoDB, S3, and Secrets Manager; the
+internal scheduled-check endpoints remain available but are not wired to
+EventBridge.
 
-- Frequently accessed inventory data.
-- Request caching.
-- Rate limiting.
-- Short-lived coordination data.
-
-### 5.10 Amazon SQS
-
-Provides asynchronous communication between services.
-
-- Background job processing.
-- AI analysis requests.
-- Reliable message delivery.
-- Retry handling.
-- Dead-letter queues.
-
-### 5.11 AWS Step Functions
-
-Coordinates multi-step workflows.
-
-Example:
-
-```text
-New Relief Request
-       |
-       v
-Validate Request
-       |
-       v
-AI Analysis
-       |
-       v
-Check Inventory
-       |
-       v
-Human Approval
-       |
-       v
-Assign Resources
-       |
-       v
-Send Notification
-```
-
-### 5.12 Amazon EventBridge
-
-Handles scheduled and event-driven operations.
-
-Examples:
-
-- Periodic pending-request checks.
-- Expired assignment checks.
-- Scheduled inventory checks.
-- Triggering periodic workflows.
-
-### 5.13 Amazon Bedrock
+### 5.10 Amazon Bedrock
 
 Provides access to foundation models for AI operations.
 
@@ -411,7 +285,7 @@ Used for:
 - Prioritisation recommendations.
 - Resource allocation planning.
 
-### 5.14 Amazon Location Service
+### 5.11 Amazon Location Service
 
 Provides location-related functionality.
 
@@ -420,7 +294,7 @@ Provides location-related functionality.
 - Geographic context.
 - Route and distance calculations.
 
-### 5.15 Security and Monitoring
+### 5.12 Security and Monitoring
 
 | AWS Service | Responsibility |
 |---|---|
@@ -453,29 +327,27 @@ The citizen submits a relief request containing:
 
 ### Step 3: API Routing
 
-The frontend sends the request to the Application Load Balancer.
+The frontend sends the request to the Application Load Balancer in AWS or to
+nginx locally.
 
-The ALB forwards it to the API Gateway microservice running on ECS Fargate.
-
-The API Gateway service routes it to Relief Core.
+The ALB/nginx forwards `/api/*` to the unified API service.
 
 ### Step 4: Request Storage
 
-Relief Core validates the request.
+The unified API validates the request.
 
 - Structured information is stored in DynamoDB.
-- Uploaded photographs are stored in S3.
-- Frequently accessed information may be cached in Redis.
+- Uploaded photographs are stored in S3 using presigned URLs.
+- Frequently accessed inventory summaries use an in-process TTL cache.
 
-### Step 5: Asynchronous AI Processing
+### Step 5: In-Process AI Processing
 
-Relief Core publishes an AI analysis job to Amazon SQS.
-
-Step Functions coordinates the workflow and invokes the Python AI Agent.
+The unified API dispatches the analysis to the Python AI Agent directly and
+continues with other work; no queue or Step Functions execution is involved.
 
 ### Step 6: AI Analysis
 
-The AI Agent uses Amazon Bedrock to:
+The AI Agent uses Amazon Bedrock (or the deterministic mock locally) to:
 
 - Understand the request.
 - Classify the assistance required.
@@ -485,9 +357,9 @@ The AI Agent uses Amazon Bedrock to:
 
 ### Step 7: Backend Validation
 
-The AI recommendations are returned to the backend.
+The AI recommendations are returned to the unified API.
 
-Relief Core checks:
+The relief module checks:
 
 - Inventory availability.
 - NGO eligibility.
@@ -507,7 +379,7 @@ After approval:
 
 ### Step 9: Notifications
 
-The Notification Service records relevant in-app updates.
+The notifications module records relevant in-app updates in-process.
 
 The citizen, NGO, and volunteer see their respective notifications.
 
@@ -523,27 +395,24 @@ Used when an immediate response is required.
 
 Examples:
 
-- Frontend to API Gateway service.
-- API Gateway to Relief Core.
-- Relief Core to Profile Service.
+- Frontend to unified API.
+- Unified API to AI Agent (HTTP).
+- Unified API to DynamoDB, S3, and Amazon Location.
 
-Technology: HTTP/REST APIs.
+Technology: HTTP/REST APIs and AWS SDK calls.
 
-### Asynchronous Communication
+### In-Process Events
 
-Used for background operations that do not need to block the original request.
+Used for background work inside the unified API.
 
 Examples:
 
-- AI request analysis.
-- Notification processing.
-- Background workflow execution.
+- AI request analysis dispatch.
+- Notification creation and preference filtering.
+- Idempotent handling of duplicate events.
 
-Technology:
-
-- Amazon SQS.
-- AWS Step Functions.
-- Amazon EventBridge.
+Technology: in-process event dispatch with DynamoDB persistence. There is no
+SQS, SNS, Step Functions, or EventBridge dependency in the current stack.
 
 ---
 
@@ -564,7 +433,7 @@ Security is implemented at multiple levels.
 
 ## 9. Deployment Architecture
 
-Each backend microservice is containerised independently.
+The unified API and AI agent are containerised independently.
 
 Deployment flow:
 
@@ -581,7 +450,7 @@ Amazon ECR
 Amazon ECS Fargate
        |
        v
-Running Microservices
+Running API + AI Agent
 ```
 
 Frontend deployment:
@@ -590,13 +459,16 @@ Frontend deployment:
 GitHub Repository
        |
        v
-AWS Amplify
+Vite Production Build
        |
        v
-CloudFront
+Amazon S3 Frontend Bucket
        |
        v
-React Application
+Amazon CloudFront (HTTPS)
+       |
+       v
+React Application + /api/* -> ALB
 ```
 
 ---
@@ -605,12 +477,11 @@ React Application
 
 WarmthOS uses managed AWS infrastructure to support scaling.
 
-- ECS services can scale independently.
+- The API and AI agent ECS services can scale independently.
 - ALB distributes incoming backend traffic.
-- SQS buffers background workloads.
-- Step Functions manages workflow retries and failures.
 - DynamoDB supports scalable operational storage.
-- Redis reduces repeated database reads.
+- An in-process TTL cache reduces repeated database reads.
+- In-process event dispatch avoids extra queue infrastructure.
 - S3 provides durable file storage.
 - CloudWatch monitors system health.
 
@@ -618,29 +489,29 @@ WarmthOS uses managed AWS infrastructure to support scaling.
 
 ## 11. Core Design Principles
 
-1. **Microservices:** Separate business responsibilities into independently deployable services.
-2. **Event-driven architecture:** Use asynchronous messaging for background processing.
+1. **Small service footprint:** One unified API plus a separate AI agent.
+2. **In-process async work:** Notifications and AI dispatch avoid queue overhead.
 3. **AI-assisted decisions:** AI recommends; backend rules validate.
 4. **Human-in-the-loop:** Authorised users approve consequential actions.
 5. **Scalability:** Use managed AWS infrastructure.
-6. **Reliability:** Include retries, error handling, and workflow monitoring.
+6. **Reliability:** Include validation, retries, error handling, and audit logging.
 7. **Security:** Apply least-privilege permissions and role-based access.
 
 ---
 
 ## 12. Project Summary
 
-WarmthOS combines microservices, AI agents, and AWS cloud infrastructure to improve winter-relief coordination.
+WarmthOS combines a unified API, an AI agent, and AWS cloud infrastructure to improve winter-relief coordination.
 
 The platform uses:
 
 - React for the frontend.
-- Node.js for core backend services.
+- Node.js for the unified API service.
 - Python and Strands Agents for AI orchestration.
 - Amazon Bedrock for foundation-model inference.
 - ECS Fargate for containerised deployment.
 - DynamoDB and S3 for data storage.
-- SQS and Step Functions for reliable workflows.
+- In-process events for AI dispatch and notifications.
 - Cognito for authentication.
 - In-app notifications.
 

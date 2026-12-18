@@ -20,20 +20,10 @@ jobs:
         with: { node-version: '20' }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - name: Test gateway
-        run: cd backend/gateway && npm ci && npm test
-      - name: Test auth
-        run: cd backend/services/auth && npm ci && npm test
-      - name: Test relief-core
-        run: cd backend/services/relief-core && npm ci && npm test
-      - name: Test admin-audit
-        run: cd backend/services/admin-audit && npm ci && npm test
-      - name: Test notification
-        run: cd backend/services/notification && npm ci && npm test
-      - name: Test workflow-runner
-        run: cd backend/services/workflow-runner && npm ci && npm test
+      - name: Test unified API
+        run: npm ci --prefix backend/api && npm test --prefix backend/api
       - name: Test ai-agent
-        run: cd backend/services/ai-agent && pip install -r requirements.txt && pytest -q
+        run: cd backend/ai-agent && pip install -r requirements.txt && pytest -q
       - name: Build frontend
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -41,6 +31,14 @@ jobs:
           VITE_COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
           VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
           VITE_AUTH_MODE: aws
+          VITE_DEMO_CITIZEN_EMAIL: ${{ vars.VITE_DEMO_CITIZEN_EMAIL }}
+          VITE_DEMO_CITIZEN_PASSWORD: ${{ secrets.VITE_DEMO_CITIZEN_PASSWORD }}
+          VITE_DEMO_NGO_EMAIL: ${{ vars.VITE_DEMO_NGO_EMAIL }}
+          VITE_DEMO_NGO_PASSWORD: ${{ secrets.VITE_DEMO_NGO_PASSWORD }}
+          VITE_DEMO_VOLUNTEER_EMAIL: ${{ vars.VITE_DEMO_VOLUNTEER_EMAIL }}
+          VITE_DEMO_VOLUNTEER_PASSWORD: ${{ secrets.VITE_DEMO_VOLUNTEER_PASSWORD }}
+          VITE_DEMO_ADMIN_EMAIL: ${{ vars.VITE_DEMO_ADMIN_EMAIL }}
+          VITE_DEMO_ADMIN_PASSWORD: ${{ secrets.VITE_DEMO_ADMIN_PASSWORD }}
         run: cd frontend && npm ci && npm run build
 
   terraform:
@@ -79,18 +77,13 @@ jobs:
             docker push $ECR_REGISTRY/$name:$SHA
             docker push $ECR_REGISTRY/$name:latest
           }
-          build_push warmthos-gateway backend/gateway
-          build_push warmthos-auth backend/services/auth
-          build_push warmthos-relief-core backend/services/relief-core
-          build_push warmthos-ai-agent backend/services/ai-agent
-          build_push warmthos-admin-audit backend/services/admin-audit
-          build_push warmthos-notification backend/services/notification
-          build_push warmthos-workflow-runner backend/services/workflow-runner
+          build_push warmthos-api backend/api
+          build_push warmthos-ai-agent backend/ai-agent
 
       - name: Deploy ECS services
         run: |
           set -euo pipefail
-          SERVICES="warmthos-gateway warmthos-auth warmthos-relief-core warmthos-ai-agent warmthos-admin-audit warmthos-notification warmthos-workflow-runner"
+          SERVICES="warmthos-api warmthos-ai-agent"
           for svc in $SERVICES; do
             aws ecs update-service --cluster "$ECS_CLUSTER" --service "$svc" --force-new-deployment --region "$AWS_REGION" >/dev/null
           done
@@ -103,6 +96,14 @@ jobs:
           VITE_COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
           VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
           VITE_AUTH_MODE: aws
+          VITE_DEMO_CITIZEN_EMAIL: ${{ vars.VITE_DEMO_CITIZEN_EMAIL }}
+          VITE_DEMO_CITIZEN_PASSWORD: ${{ secrets.VITE_DEMO_CITIZEN_PASSWORD }}
+          VITE_DEMO_NGO_EMAIL: ${{ vars.VITE_DEMO_NGO_EMAIL }}
+          VITE_DEMO_NGO_PASSWORD: ${{ secrets.VITE_DEMO_NGO_PASSWORD }}
+          VITE_DEMO_VOLUNTEER_EMAIL: ${{ vars.VITE_DEMO_VOLUNTEER_EMAIL }}
+          VITE_DEMO_VOLUNTEER_PASSWORD: ${{ secrets.VITE_DEMO_VOLUNTEER_PASSWORD }}
+          VITE_DEMO_ADMIN_EMAIL: ${{ vars.VITE_DEMO_ADMIN_EMAIL }}
+          VITE_DEMO_ADMIN_PASSWORD: ${{ secrets.VITE_DEMO_ADMIN_PASSWORD }}
         run: |
           cd frontend && npm ci && npm run build
           aws s3 sync dist s3://${{ secrets.FRONTEND_S3_BUCKET }} --delete
