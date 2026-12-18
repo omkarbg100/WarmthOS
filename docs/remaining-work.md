@@ -4,15 +4,27 @@
 > architecture. The current runtime is `frontend + api + ai-agent +
 > localstack`; see [`architecture.md`](architecture.md) for current state.
 > Frontend password reset and email verification are explicitly out of scope.
+>
+> **Current deployment status (2026-12-18):** The AWS stack is live at
+> `https://<cloudfront-domain>` in `ap-south-1`. Terraform apply,
+> CloudFront/WAF, private S3 frontend, ECS Fargate services (1/1), ALB/Cognito
+> auth, demo-data seeding, health/CORS checks, and admin health have been
+> verified against real AWS. See [aws-setup.md](./aws-setup.md). Remaining
+> current items are: Bedrock Nova 2 Lite runtime quotas are zero, so AI uses
+> the grounded `mock-fallback`; the CloudFront Free flat-rate plan is not
+> subscribed; the latest demo-seed frontend commit needs a rebuild/sync/
+> invalidation; the GitHub Actions release path was not exercised for the
+> current deployment; and optional production hardening (custom domain/TLS,
+> secret rotation, broader automated coverage) remains. The audit tables below
+> describe the historical local multi-service design.
 
-Honest inventory of what is **implemented & verified**, what is
-**implemented but unverified**, what is **incomplete**, and what is
-**not started**, reconciled against every checklist item in
-[`execute.md`](../execute.md). "Verified" here means run in this checkout
-locally in `APP_ENV=local` + `AI_MODE=mock` with all 28 unit/integration
-tests + frontend build + both E2E scripts + DLQ checks green, plus this
-session's additional checks. **Not verified** = needs real AWS / Bedrock /
-Cognito / Step Functions / Terraform / browser, or simply isn't tested.
+At the time of the original local audit, "verified" meant run in that checkout
+with `APP_ENV=local` + `AI_MODE=mock` with all 28 unit/integration tests +
+frontend build + both E2E scripts + DLQ checks green. "Not verified" meant
+needing real AWS / Bedrock / Cognito / Step Functions / Terraform / browser,
+or simply untested. The current AWS/Cognito/Terraform/frontend paths have since
+been verified as noted above; real Bedrock inference is still blocked by the
+zero quotas.
 
 Fixes committed this session:
 

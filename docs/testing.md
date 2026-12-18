@@ -3,7 +3,9 @@
 > Current runtime: test `backend/api`, `backend/ai-agent`,
 > the frontend build, Docker Compose, and the three E2E scripts.
 > Per-service gateway/relief-core/admin-audit/notification/workflow-runner
-> commands are retired with those services.
+> commands are retired with those services. The deployed AWS environment was
+> also smoke-verified manually on 2026-12-17 (see below); the GitHub Actions
+> workflow was not used for that release.
 
 ## Quick verification
 
@@ -40,11 +42,16 @@ covers password hashing, geo helpers, registration validation, health,
 register/login, JWT identity, client header stripping, internal-secret
 enforcement, relief request creation, in-process notifications,
 preferences/idempotency, admin approval without Step Functions, and the
-in-memory rate limiter. `backend/api/tests/blanketRun.test.js` covers Blanket
-Run board RBAC/privacy/filtering, stale and at-risk calculations with
-progress events, read-only backup suggestions, open-for-claim scope and stock
-reservation/rollback, atomic claim/profile gating, approval failure release,
-withdraw ownership/compensation, and HTTP route validation/delegation.
+in-memory rate limiter. `backend/api/tests/autoDispatch.test.js` covers
+nearest stocked NGO/volunteer selection, explicit-NGO scoping, volunteer
+reservation retry and stock rollback, missing-location/eligibility/no-candidate
+failures, fail-closed active-assignment lookup, approval rollback, terminal
+reservation release, and admin/NGO authorization + audit. `backend/api/tests/blanketRun.test.js` covers Blanket Run board
+RBAC/privacy/filtering, stale and at-risk calculations with progress events,
+read-only backup suggestions, open-for-claim scope and stock
+reservation/rollback, atomic volunteer claim/profile/reservation gating,
+approval failure release, withdraw ownership/compensation, and HTTP route
+validation/delegation (including the auto-assign route).
 
 ## AI Agent tests
 
@@ -97,8 +104,10 @@ node --env-file=.env infra/scripts/e2e-blanket-run.mjs
 `e2e-blanket-run.mjs` verifies citizen board denial, volunteer/NGO board
 readiness, safe board DTOs, NGO open-for-claim with stock reservation,
 withdraw/reopen compensation, atomic volunteer claim + repeat-claim rejection,
-delivery/fulfillment stock accounting, and audit entries (`REQUEST_OPENED_FOR_CLAIM`,
-`REQUEST_OPEN_CLAIM_WITHDRAWN`, `REQUEST_CLAIMED`); it prints
+delivery/fulfillment stock accounting, admin auto-assignment, reservation-aware
+claim blocking, cancellation release, and audit entries
+(`REQUEST_OPENED_FOR_CLAIM`, `REQUEST_OPEN_CLAIM_WITHDRAWN`,
+`REQUEST_CLAIMED`, `REQUEST_AUTO_ASSIGNED`); it prints
 `E2E BLANKET RUN PASSED`.
 
 All scripts default to `BASE_URL=http://localhost:3000/api`. They create their
@@ -118,6 +127,23 @@ The Blanket Run script supports the same `BASE_URL`/`ADMIN_ACCESS_TOKEN`
 overrides when run against AWS with AI dispatch and admin credentials
 available.
 
+### Current live AWS smoke checks (2026-12-17)
+
+Manual checks against `https://<cloudfront-domain>` in `ap-south-1`:
+
+- CloudFront returned 200 for `/`, `/login`, `/favicon.svg`, and built JS/CSS
+  assets (including SPA fallback).
+- `GET /api/health/services` returned 200; CORS preflight returned 204.
+- Public shelters returned 200.
+- Cognito initiate-auth succeeded for all four demo accounts; `/api/auth/sync`,
+  `/api/auth/me`, and the admin health endpoint returned 200.
+- `/api/admin/system/health` reported API `UP` and AI reachable.
+- ECS `warmthos-api` and `warmthos-ai-agent` were steady at 1/1 tasks and ALB
+  targets were healthy.
+- AI caveat: Nova 2 Lite runtime quotas are zero, so AI calls use the grounded
+  `mock-fallback` response. An admin health check confirms reachability, not
+  live model inference.
+
 ## Infrastructure checks
 
 ```bash
@@ -134,11 +160,15 @@ terraform -chdir=infra/terraform validate -no-color
 
 `.github/workflows/deploy.yml` runs:
 
-1. `npm ci --prefix backend/api && npm test --prefix backend/api`
-2. Frontend build.
-3. Docker image build/push for `warmthos-api` and `warmthos-ai-agent`.
+1. API tests, AI tests, and the frontend production build.
+2. `terraform fmt`/`validate` checks (Terraform apply is not automatic).
+3. On deployment: build/push images for `warmthos-api` and
+   `warmthos-ai-agent`, update both ECS services, build/sync the frontend, and
+   invalidate CloudFront.
 
-No retired service images or queue/Step Functions checks are part of CI.
+The current live release was deployed manually with the AWS CLI rather than
+this workflow; no GitHub Actions run was verified for it. No retired service
+images or queue/Step Functions checks are part of CI.
 
 ## Pass criteria
 

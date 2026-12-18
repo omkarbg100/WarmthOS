@@ -1,7 +1,27 @@
 # WarmthOS Terraform (AWS mode)
 
 AWS baseline for the simplified WarmthOS runtime (`api` + `ai-agent` on ECS
-Fargate behind an ALB, with the Vite frontend on S3 + CloudFront).
+Fargate behind an ALB, with the Vite frontend on S3 + CloudFront + AWS WAF).
+
+## Current deployment
+
+The baseline is applied in **ap-south-1** and serving
+**https://<cloudfront-domain>** (API base
+`https://<cloudfront-domain>/api`).
+
+- CloudFront distribution `<cloudfront-distribution-id>` with WAF web ACL
+  `warmthos-aws-frontend` attached
+- ALB `warmthos-aws-alb-419372916.ap-south-1.elb.amazonaws.com`
+- ECS cluster `warmthos-aws` with `warmthos-api` and `warmthos-ai-agent` at
+  1/1 healthy tasks
+- Cognito pool `<cognito-user-pool-id>`, client `<cognito-app-client-id>`
+- Seeded demo data: 12 NGOs, 19 volunteers, 39 inventory rows, 7 relief
+  requests, 4 user rows
+
+The release was applied locally with `AWS_PROFILE=warmthos`; GitHub Actions
+was not used. See [docs/aws-setup.md](../../docs/aws-setup.md) for the full
+runbook and current operational caveats (including zero Bedrock runtime quotas
+and no CloudFront flat-rate subscription).
 
 ## Provisioned resources
 
@@ -33,15 +53,17 @@ cd infra/terraform
 terraform init
 terraform fmt -check
 terraform validate
-terraform plan -out tfplan
+terraform plan \
+  -var="aws_region=ap-south-1" \
+  -var="internal_service_secret=<strong-random-secret>" \
+  -out tfplan
 terraform apply tfplan
 ```
 
-Set a real secret before applying:
-
-```bash
-terraform apply -var="internal_service_secret=<strong-random-secret>"
-```
+The Terraform default region is `us-east-1`; pass
+`-var="aws_region=ap-south-1"` for the current deployment. Set a real random
+secret for `internal_service_secret`; it is stored in Secrets Manager and
+injected into ECS tasks. Do not commit secrets.
 
 Read outputs after apply:
 
@@ -55,10 +77,13 @@ terraform output -raw frontend_url
 terraform output -raw api_base_url
 ```
 
-## CloudFront Free flat-rate plan
+## CloudFront Free flat-rate plan (optional; not subscribed currently)
 
 The CloudFront distribution includes a WAF web ACL so it is compatible with a
-CloudFront flat-rate pricing plan. Flat-rate plans require:
+CloudFront flat-rate pricing plan. The current deployment did not subscribe
+to a flat-rate plan (`aws pricing-plan-manager list-subscriptions --region
+us-east-1` returned no subscriptions), so CloudFront is billed pay-as-you-go.
+Flat-rate plans require:
 
 - an AWS account that is not using AWS Free Tier;
 - exactly one CloudFront distribution and its associated WAF web ACL in the
@@ -85,7 +110,10 @@ has been created successfully.
 
 ## GitHub Actions configuration
 
-Populate repository secrets/variables from Terraform outputs and your AWS account:
+The current deployment was done manually with the AWS CLI, not this workflow.
+For future automated deployments, populate repository secrets/variables from
+Terraform outputs and your AWS account (`AWS_REGION=ap-south-1` for the
+current stack):
 
 Secrets: `AWS_REGION`, `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`,
 `AWS_SECRET_ACCESS_KEY`, `ECS_CLUSTER` (`warmthos-aws`),
@@ -104,10 +132,20 @@ Demo login (optional, demo accounts only):
 Notes:
 - Redis, SQS, SNS, Step Functions, EventBridge, and the old 7-service
   topology are no longer part of the runtime.
+- Current backend task definitions use ECR tag `latest` (the same images are
+  also tagged `7f53d44`). The later frontend demo-seed UI commit is not in the
+  live S3 build; rebuild, sync, and invalidate CloudFront when you want it
+  deployed.
+- Current Nova 2 Lite Bedrock runtime quotas are zero in the account. The AI
+  agent is reachable and configured for Bedrock but uses `mock-fallback`
+  grounded responses until quotas are increased.
 - `force_destroy` is enabled on S3 buckets for demo/teardown convenience;
   disable it for production data.
+- The current frontend bucket contains an unrelated preserved object, so avoid
+  `aws s3 sync --delete` unless the bucket contains only frontend assets.
 - Terraform apply is run separately from the GitHub Actions deployment
   workflow; the workflow validates Terraform, updates ECS, and deploys the
   frontend.
 - CloudFront uses its default HTTPS domain; no ACM certificate or custom
-  domain is required.
+  domain is required. The current deployment has no CloudFront flat-rate
+  subscription.

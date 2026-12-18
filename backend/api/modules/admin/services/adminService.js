@@ -23,6 +23,7 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
   const approvalService = reliefServices.approvalService;
   const inventoryService = reliefServices.inventoryService;
   const blanketRunService = reliefServices.blanketRunService;
+  const autoDispatchService = reliefServices.autoDispatchService;
 
   const notify = async (body) => {
     try {
@@ -41,17 +42,53 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
     }
   }
 
-  async function assertNgoRecommendationScope(actor, requestId) {
+  async function assertNgoRecommendationScope(actor, requestId, ngoId = null) {
     if (actor?.role !== 'NGO') return;
     const scope = actorNgoIds(actor);
     const recommendations = await recommendationService.listByRequest(requestId).catch(() => []);
     const recommended = recommendations.map((r) => r.ngoId).filter(Boolean);
+    if (ngoId) {
+      if (!scope.includes(ngoId) || !recommended.includes(ngoId)) {
+        throw httpError(403, 'FORBIDDEN', 'NGO is not an authorized recommended recipient for this request');
+      }
+      return;
+    }
     if (!recommended.some((id) => scope.includes(id))) {
       throw httpError(403, 'FORBIDDEN', 'NGO is not an authorized recommended recipient for this request');
     }
   }
 
   return {
+    async listUsers() {
+      if (typeof authService.listUsers !== 'function') return [];
+      return authService.listUsers();
+    },
+    async updateUserRole(userId, input, actor) {
+      if (userId === actor?.userId) {
+        throw httpError(409, 'CANNOT_CHANGE_OWN_ROLE', 'You cannot change your own admin role');
+      }
+      if (typeof authService.listUsers !== 'function') {
+        throw httpError(501, 'NOT_SUPPORTED', 'User directory is unavailable');
+      }
+      const users = await authService.listUsers();
+      const target = users.find((user) => user.userId === userId);
+      if (!target) throw httpError(404, 'USER_NOT_FOUND', 'User not found');
+      if (target.role === 'ADMIN' && input.role !== 'ADMIN'
+        && users.filter((user) => user.role === 'ADMIN').length <= 1) {
+        throw httpError(409, 'LAST_ADMIN', 'At least one admin account must remain');
+      }
+      const updated = await authService.updateUserRole(userId, input.role);
+      await auditRepo.log({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: 'USER_ROLE_UPDATED',
+        entityType: 'USER',
+        entityId: userId,
+        fromRole: target.role,
+        toRole: input.role,
+      }).catch(() => {});
+      return updated;
+    },
     async pendingNgos() {
       return authService.listNgos('PENDING');
     },
@@ -124,7 +161,7 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
     },
     async approve(input, actor) {
       await assertNgoScope(actor, input.ngoId);
-      await assertNgoRecommendationScope(actor, input.requestId);
+      await assertNgoRecommendationScope(actor, input.requestId, input.ngoId);
       try {
         const result = await approvalService.approve({ ...input, actorId: actor.userId });
         await auditRepo.log({
@@ -142,6 +179,48 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
           actorId: actor.userId,
           actorRole: actor.role,
           action: 'REQUEST_APPROVAL_FAILED',
+          entityType: 'RELIEF_REQUEST',
+          entityId: input.requestId,
+          code: err.code || 'ERROR',
+          reason: err.message,
+        }).catch(() => {});
+        throw err;
+      }
+    },
+    async autoAssign(input, actor) {
+      if (!actor || !['ADMIN', 'NGO'].includes(actor.role)) {
+        throw httpError(403, 'FORBIDDEN', 'Only admins or NGOs can auto-assign requests');
+      }
+      let ngoId = null;
+      if (actor.role === 'NGO') {
+        ngoId = input.ngoId;
+        if (!ngoId) throw httpError(400, 'NGO_REQUIRED', 'ngoId is required for NGO auto-assignment');
+        await assertNgoScope(actor, ngoId);
+        await assertNgoRecommendationScope(actor, input.requestId, ngoId);
+      }
+      try {
+        const result = await autoDispatchService.autoAssign({
+          requestId: input.requestId,
+          ngoId,
+          actorId: actor.userId,
+        });
+        await auditRepo.log({
+          actorId: actor.userId,
+          actorRole: actor.role,
+          action: 'REQUEST_AUTO_ASSIGNED',
+          entityType: 'RELIEF_REQUEST',
+          entityId: input.requestId,
+          ngoId: result.selection?.ngoId,
+          volunteerId: result.selection?.volunteerId,
+          ngoDistanceKm: result.selection?.ngoDistanceKm,
+          volunteerDistanceKm: result.selection?.volunteerDistanceKm,
+        }).catch(() => {});
+        return result;
+      } catch (err) {
+        await auditRepo.log({
+          actorId: actor.userId,
+          actorRole: actor.role,
+          action: 'REQUEST_AUTO_ASSIGN_FAILED',
           entityType: 'RELIEF_REQUEST',
           entityId: input.requestId,
           code: err.code || 'ERROR',
@@ -249,6 +328,64 @@ export function createAdminService({ config, auditRepo, s3, publicS3, events, lo
         regionalDeficits,
         recentRequests: recentRequests.slice(0, 10),
         recentActivity: recent,
+      };
+    },
+    async platformIntelligence(actor) {
+      const statuses = ['SUBMITTED', 'PENDING_APPROVAL', 'OPEN_FOR_CLAIM', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'REJECTED', 'CANCELLED'];
+      const [overview, groups, allNgos, volunteers, users, board] = await Promise.all([
+        this.overview(),
+        Promise.all(statuses.map((status) => requestService.listByStatus(status).catch(() => []))),
+        authService.listNgos().catch(() => []),
+        typeof authService.listVolunteers === 'function' ? authService.listVolunteers().catch(() => []) : [],
+        typeof authService.listUsers === 'function' ? authService.listUsers().catch(() => []) : [],
+        blanketRunService.getBoard(actor, {}).catch(() => null),
+      ]);
+      const requests = groups
+        .flat()
+        .map((request) => ({
+          requestId: request.requestId,
+          region: request.region || '',
+          assistanceType: request.assistanceType || '',
+          quantity: request.quantity || 0,
+          urgency: request.urgency || 'MEDIUM',
+          status: request.status || '',
+          priorityScore: request.priorityScore ?? null,
+          householdSize: request.householdSize ?? null,
+          latitude: request.latitude ?? null,
+          longitude: request.longitude ?? null,
+          createdAt: request.createdAt || null,
+          updatedAt: request.updatedAt || null,
+        }))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const ngos = allNgos.map((ngo) => ({
+        ngoId: ngo.ngoId,
+        name: ngo.name || 'NGO',
+        region: ngo.region || '',
+        address: ngo.address || '',
+        latitude: ngo.latitude ?? null,
+        longitude: ngo.longitude ?? null,
+        coverageRadiusKm: ngo.coverageRadiusKm ?? 25,
+        categories: Array.isArray(ngo.categories) ? ngo.categories : [],
+        verificationStatus: ngo.verificationStatus || 'PENDING',
+        contactEmail: ngo.contactEmail || '',
+        contactPhone: ngo.contactPhone || '',
+      }));
+      const roleCounts = users.reduce((acc, user) => {
+        acc[user.role || 'CITIZEN'] = (acc[user.role || 'CITIZEN'] || 0) + 1;
+        return acc;
+      }, {});
+      return {
+        generatedAt: new Date().toISOString(),
+        overview,
+        requests,
+        ngos,
+        volunteers,
+        roleCounts,
+        boardSummary: board?.summary || {},
+        openNeeds: board?.openNeeds || [],
+        claimedPickups: board?.claimedPickups || [],
+        pendingDemand: board?.pendingDemand || [],
+        stock: board?.stock || [],
       };
     },
     async listAudit(filters) {

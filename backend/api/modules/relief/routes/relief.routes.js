@@ -11,7 +11,7 @@ import {
   boardQuerySchema,
   parse,
 } from '../validators/reliefValidator.js';
-import { asyncHandler, identity, requireUser, internalOnly, httpError } from '../lib/http.js';
+import { asyncHandler, identity, requireRole, requireUser, internalOnly, httpError } from '../lib/http.js';
 
 export function createReliefRoutes({ config, services }) {
   const {
@@ -100,6 +100,7 @@ export function createReliefRoutes({ config, services }) {
     '/api/relief/inventory/summary/regional',
     identity,
     requireUser,
+    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
       res.json(await inventoryService.regionalSummary(req.query.region, req.query.category));
     }),
@@ -109,7 +110,12 @@ export function createReliefRoutes({ config, services }) {
     '/api/relief/inventory/:ngoId',
     identity,
     requireUser,
+    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
+      const scope = Array.isArray(req.user.ngoIds) ? req.user.ngoIds : [];
+      if (req.user.role === 'NGO' && !scope.includes(req.params.ngoId)) {
+        throw httpError(403, 'FORBIDDEN', 'You can only view your own NGO inventory');
+      }
       res.json({ items: await inventoryService.getNgoInventory(req.params.ngoId) });
     }),
   );
@@ -118,12 +124,11 @@ export function createReliefRoutes({ config, services }) {
     '/api/relief/inventory/:ngoId',
     identity,
     requireUser,
+    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
       const input = parse(inventoryUpsertSchema, req.body);
-      if (
-        req.user.role === 'NGO' &&
-        !req.user.ngoIds.includes(req.params.ngoId)
-      ) {
+      const scope = Array.isArray(req.user.ngoIds) ? req.user.ngoIds : [];
+      if (req.user.role === 'NGO' && !scope.includes(req.params.ngoId)) {
         throw httpError(403, 'FORBIDDEN', 'You can only manage your own NGO inventory');
       }
       const item = await inventoryService.upsert(req.params.ngoId, input, req.user.userId);
@@ -136,12 +141,22 @@ export function createReliefRoutes({ config, services }) {
     '/api/relief/recommendations',
     identity,
     requireUser,
+    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
+      const scope = Array.isArray(req.user.ngoIds) ? req.user.ngoIds : [];
       if (req.query.requestId) {
-        return res.json({ recommendations: await recommendationService.listByRequest(req.query.requestId) });
+        const rows = await recommendationService.listByRequest(req.query.requestId);
+        return res.json({
+          recommendations: req.user.role === 'NGO'
+            ? rows.filter((recommendation) => scope.includes(recommendation.ngoId))
+            : rows,
+        });
       }
-      const ngoId = req.query.ngoId || req.user.ngoIds[0];
+      const ngoId = req.query.ngoId || (req.user.role === 'NGO' ? scope[0] : null);
       if (!ngoId) throw httpError(400, 'NGO_REQUIRED', 'ngoId is required');
+      if (req.user.role === 'NGO' && !scope.includes(ngoId)) {
+        throw httpError(403, 'FORBIDDEN', 'NGO is not authorized for this scope');
+      }
       return res.json({
         recommendations: await recommendationService.listByNgo(ngoId, req.query.status || 'PENDING_APPROVAL'),
       });
@@ -153,8 +168,19 @@ export function createReliefRoutes({ config, services }) {
     '/api/relief/assignments',
     identity,
     requireUser,
+    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
       const input = parse(approvalSchema, req.body);
+      if (req.user.role === 'NGO') {
+        const scope = Array.isArray(req.user.ngoIds) ? req.user.ngoIds : [];
+        if (!scope.includes(input.ngoId)) {
+          throw httpError(403, 'FORBIDDEN', 'NGO is not authorized for this NGO scope');
+        }
+        const rows = await recommendationService.listByRequest(input.requestId).catch(() => []);
+        if (!rows.some((recommendation) => recommendation.ngoId === input.ngoId)) {
+          throw httpError(403, 'FORBIDDEN', 'NGO is not an authorized recommended recipient for this request');
+        }
+      }
       const result = await approvalService.approve({ ...input, actorId: req.user.userId });
       res.status(201).json(result);
     }),
@@ -174,7 +200,7 @@ export function createReliefRoutes({ config, services }) {
     identity,
     requireUser,
     asyncHandler(async (req, res) => {
-      res.json({ assignment: await assignmentService.getById(req.params.id) });
+      res.json({ assignment: await assignmentService.getById(req.params.id, req.user) });
     }),
   );
 

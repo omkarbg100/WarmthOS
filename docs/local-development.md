@@ -2,7 +2,10 @@
 
 > Current runtime: `frontend`, `api`, `ai-agent`, and `localstack` (DynamoDB,
 > S3, Secrets Manager). The former gateway, per-domain services, Redis, SQS,
-> Step Functions, and EventBridge are retired.
+> Step Functions, and EventBridge are retired. The deployed AWS environment
+> runs the same services against managed AWS instead of LocalStack; its live
+> URL, demo accounts, and current caveats are in
+> [aws-setup.md](./aws-setup.md).
 
 ## Prerequisites
 

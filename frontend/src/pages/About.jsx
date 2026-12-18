@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, HeartHandshake, Shield, Users, Sparkles } from 'lucide-react';
 import PublicNav from '../components/PublicNav';
 import PublicFooter from '../components/PublicFooter';
+import PublicPageHero from '../components/PublicPageHero';
+import PublicCta from '../components/PublicCta';
 
 const gallery = [
   { src: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=1200&q=80', alt: 'Volunteers distributing supplies to people in need', caption: 'Blanket distribution on a winter night' },
@@ -21,105 +23,106 @@ const values = [
 
 export default function About() {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <PublicNav />
+    <div className="portal min-h-screen bg-canvas text-navy">
+      <PublicNav light />
+      <main>
+        <PublicPageHero
+          eyebrow="About WarmthOS"
+          title={<>Built to bring <span className="text-accent">warmth</span> where it&apos;s needed most.</>}
+          subtitle="WarmthOS is an AI-powered winter relief coordination platform. We connect citizens, NGOs, volunteers, and administrators so that blankets, food, and care reach people before the cold does."
+          image="https://images.unsplash.com/photo-1532629345422-7515f3d16bb6?auto=format&fit=crop&w=1800&q=80"
+          imageAlt="Community support"
+          imageCaption="Community coming together to help"
+          actions={(
+            <>
+              <Link to="/register" className="btn-primary gap-2">Join the mission <ArrowRight size={16} /></Link>
+              <Link to="/work" className="btn-secondary border-white/15 bg-white/10 text-white hover:bg-white/15">What we do</Link>
+            </>
+          )}
+        />
 
-      <section className="relative pt-28 pb-20 overflow-hidden">
-        <div className="absolute inset-0">
-          <img src="https://images.unsplash.com/photo-1532629345422-7515f3d16bb6?auto=format&fit=crop&w=1800&q=80" alt="Community support" className="h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/50" />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-slate-950/30" />
-        </div>
-        <div className="relative mx-auto max-w-7xl px-4 py-16">
-          <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">About WarmthOS</p>
-          <h1 className="mt-4 text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-tight max-w-3xl">
-            Built to bring <span className="text-amber-400">warmth</span> where it&apos;s needed most.
-          </h1>
-          <p className="mt-6 max-w-2xl text-lg text-slate-300 leading-relaxed">
-            WarmthOS is an AI-powered winter relief coordination platform. We connect citizens, NGOs, volunteers, and administrators so that blankets, food, and care reach people before the cold does.
-          </p>
-        </div>
-      </section>
-
-      <section className="py-20">
-        <div className="mx-auto max-w-7xl px-4 grid lg:grid-cols-2 gap-14 items-center">
-          <div>
-            <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">Our Story</p>
-            <h2 className="mt-3 text-3xl sm:text-4xl font-bold leading-tight">A simple idea: <span className="text-amber-400">no one left in the cold.</span></h2>
-            <p className="mt-6 text-slate-300 leading-relaxed">
-              Every winter, thousands struggle without warm clothes, blankets, or a hot meal. At the same time, there are people and organizations ready to help, but help often arrives late because coordination is hard.
-            </p>
-            <p className="mt-4 text-slate-300 leading-relaxed">
-              WarmthOS was created to bridge that gap. By bringing requests, volunteers, NGOs, and resources onto one platform, we turn scattered goodwill into organized action. From a citizen raising a request to a volunteer delivering a blanket, every step is visible, trusted, and fast.
-            </p>
-            <p className="mt-4 text-slate-300 leading-relaxed">
-              Our mission is simple: make winter relief humane, transparent, and effective for everyone.
-            </p>
-            <div className="mt-8 flex gap-4">
-              <Link to="/register" className="btn-primary gap-2">Join the Mission <ArrowRight size={18} /></Link>
-              <Link to="/" className="btn-secondary">Back to Home</Link>
+        <section className="mx-auto max-w-7xl px-4 py-6">
+          <div className="grid gap-6 lg:grid-cols-[1.05fr_1fr]">
+            <div className="card">
+              <p className="eyebrow">Our Story</p>
+              <h2 className="mt-1.5 text-2xl font-extrabold leading-tight tracking-tight text-navy sm:text-3xl">A simple idea: <span className="text-accent">no one left in the cold.</span></h2>
+              <p className="mt-5 text-sm leading-relaxed text-slate-600">
+                Every winter, thousands struggle without warm clothes, blankets, or a hot meal. At the same time, there are people and organizations ready to help, but help often arrives late because coordination is hard.
+              </p>
+              <p className="mt-4 text-sm leading-relaxed text-slate-600">
+                WarmthOS was created to bridge that gap. By bringing requests, volunteers, NGOs, and resources onto one platform, we turn scattered goodwill into organized action. From a citizen raising a request to a volunteer delivering a blanket, every step is visible, trusted, and fast.
+              </p>
+              <p className="mt-4 text-sm leading-relaxed text-slate-600">
+                Our mission is simple: make winter relief humane, transparent, and effective for everyone.
+              </p>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <Link to="/register" className="btn-primary gap-2">Join the mission <ArrowRight size={15} /></Link>
+                <Link to="/" className="btn-secondary">Back to home</Link>
+              </div>
+            </div>
+            <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-2 shadow-panel">
+              <img
+                src="https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?auto=format&fit=crop&w=1200&q=80"
+                alt="Volunteers supporting people in need"
+                className="h-full min-h-[360px] w-full rounded-xl object-cover"
+              />
+              <div className="absolute bottom-5 left-5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-navy shadow-sm backdrop-blur">
+                Volunteers reaching people on the ground
+              </div>
             </div>
           </div>
-          <div className="relative">
-            <div className="absolute -inset-4 rounded-3xl bg-amber-400/10 blur-2xl" />
-            <img src="https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?auto=format&fit=crop&w=1200&q=80" alt="Volunteers supporting people in need" className="relative rounded-3xl object-cover w-full h-[460px] shadow-2xl" />
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="py-20 bg-slate-900/30 border-y border-slate-800/60">
-        <div className="mx-auto max-w-7xl px-4">
+        <section className="mx-auto max-w-7xl px-4 py-6">
           <div className="max-w-2xl">
-            <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">What We Stand For</p>
-            <h2 className="mt-3 text-3xl sm:text-4xl font-bold">Values that guide <span className="text-amber-400">every action.</span></h2>
+            <p className="eyebrow">What We Stand For</p>
+            <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">Values that guide <span className="text-accent">every action.</span></h2>
           </div>
-          <div className="mt-12 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {values.map((v) => (
-              <div key={v.title} className="card hover-lift">
-                <div className="h-12 w-12 rounded-xl bg-amber-400/10 text-amber-400 flex items-center justify-center">
-                  <v.icon size={24} />
+              <div key={v.title} className="card transition hover:border-orange-200 hover:shadow-md">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-accent">
+                  <v.icon size={21} />
                 </div>
-                <h3 className="mt-5 text-lg font-semibold">{v.title}</h3>
-                <p className="mt-2 text-sm text-slate-400 leading-relaxed">{v.desc}</p>
+                <h3 className="mt-4 text-base font-extrabold text-navy">{v.title}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-500">{v.desc}</p>
               </div>
             ))}
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="py-20">
-        <div className="mx-auto max-w-7xl px-4">
-          <div className="max-w-2xl">
-            <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">On The Ground</p>
-            <h2 className="mt-3 text-3xl sm:text-4xl font-bold">Real help. <span className="text-amber-400">Real moments.</span></h2>
-            <p className="mt-4 text-slate-400">From blankets and warm clothes to hot meals and human care, these are the moments we work for.</p>
+        <section className="mx-auto max-w-7xl px-4 py-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="max-w-2xl">
+              <p className="eyebrow">On The Ground</p>
+              <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">Real help. <span className="text-accent">Real moments.</span></h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-500">From blankets and warm clothes to hot meals and human care, these are the moments we work for.</p>
+            </div>
+            <Link to="/memories" className="btn-ghost btn-xs font-bold">More memories <ArrowRight size={13} /></Link>
           </div>
-          <div className="mt-12 grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {gallery.map((g) => (
-              <figure key={g.src} className="group rounded-2xl overflow-hidden border border-slate-800 bg-slate-900/50 hover-lift">
-                <div className="h-64 overflow-hidden">
+              <figure key={g.src} className="group rounded-2xl border border-slate-200/80 bg-white p-2 shadow-panel transition hover:shadow-md">
+                <div className="h-56 overflow-hidden rounded-xl">
                   <img src={g.src} alt={g.alt} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" loading="lazy" />
                 </div>
-                <figcaption className="p-4 text-sm text-slate-300">{g.caption}</figcaption>
+                <figcaption className="px-2 pb-2 pt-3 text-xs font-medium text-slate-600">{g.caption}</figcaption>
               </figure>
             ))}
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="py-16">
-        <div className="mx-auto max-w-7xl px-4">
-          <div className="relative overflow-hidden rounded-3xl border border-amber-400/20 bg-gradient-to-r from-amber-500/15 via-slate-900 to-slate-900 p-10 md:p-14 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
-            <div>
-              <h2 className="text-3xl font-bold">Help us bring warmth to more lives.</h2>
-              <p className="mt-3 text-slate-300 max-w-xl">Join as a volunteer, partner as an NGO, or request help for someone in need.</p>
-            </div>
-            <Link to="/register" className="btn-primary px-6 py-3 text-base gap-2">Get Started <ArrowRight size={18} /></Link>
-          </div>
-        </div>
-      </section>
-
-      <PublicFooter />
+        <PublicCta
+          eyebrow="Join the mission"
+          title="Help us bring warmth to more lives."
+          description="Join as a volunteer, partner as an NGO, or request help for someone in need."
+          primaryTo="/register"
+          primaryLabel="Get started"
+          secondaryTo="/work"
+          secondaryLabel="See how it works"
+        />
+      </main>
+      <PublicFooter light />
     </div>
   );
 }

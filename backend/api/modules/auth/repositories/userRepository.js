@@ -1,4 +1,4 @@
-import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 export function createUserRepository({ config, ddb }) {
   const table = config.tables.users;
@@ -27,6 +27,19 @@ export function createUserRepository({ config, ddb }) {
     async put(user) {
       await ddb.send(new PutCommand({ TableName: table, Item: user }));
       return user;
+    },
+
+    async scanAll() {
+      const items = [];
+      let ExclusiveStartKey;
+      do {
+        const { Items, LastEvaluatedKey } = await ddb.send(
+          new ScanCommand({ TableName: table, ExclusiveStartKey }),
+        );
+        items.push(...(Items || []));
+        ExclusiveStartKey = LastEvaluatedKey;
+      } while (ExclusiveStartKey);
+      return items;
     },
 
     async update(userId, patch) {

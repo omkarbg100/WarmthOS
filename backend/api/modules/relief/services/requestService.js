@@ -8,8 +8,17 @@ import { httpError } from '../lib/http.js';
 import { regionFallback } from '../lib/geo.js';
 
 export function createRequestService({ config, repositories, publicS3, events, locationClient, logger }) {
-  const { requests } = repositories;
+  const { requests, recommendations } = repositories;
   const now = () => new Date().toISOString();
+
+  async function canNgoViewRequest(request, scope) {
+    if (!scope.size) return false;
+    if (scope.has(request.ngoId) || scope.has(request.aiRecommendation?.approvedNgoId)) return true;
+    if ((request.aiRecommendation?.rankedNgoIds || []).some((ngoId) => scope.has(ngoId))) return true;
+    if (!recommendations?.getByRequest) return false;
+    const stored = await recommendations.getByRequest(request.requestId).catch(() => []);
+    return stored.some((recommendation) => scope.has(recommendation.ngoId));
+  }
 
   async function resolveLocation(input) {
     if (typeof input.latitude === 'number' && typeof input.longitude === 'number') {
@@ -79,16 +88,46 @@ export function createRequestService({ config, repositories, publicS3, events, l
   async function getRequest(requestId, user) {
     const request = await requests.getById(requestId);
     if (!request) throw httpError(404, 'REQUEST_NOT_FOUND', 'Request not found');
-    if (user && user.role === 'CITIZEN' && request.citizenId !== user.userId) {
-      throw httpError(403, 'FORBIDDEN', 'You can only view your own requests');
+    if (!user) return request;
+    if (user.role === 'ADMIN') return request;
+    if (user.role === 'CITIZEN') {
+      if (request.citizenId !== user.userId) {
+        throw httpError(403, 'FORBIDDEN', 'You can only view your own requests');
+      }
+      return request;
     }
-    return request;
+    if (user.role === 'NGO') {
+      const scope = new Set(Array.isArray(user.ngoIds) ? user.ngoIds : []);
+      if (await canNgoViewRequest(request, scope)) return request;
+      throw httpError(403, 'FORBIDDEN', 'This request is outside your NGO scope');
+    }
+    if (user.role === 'VOLUNTEER') {
+      const volunteerId = String(user.userId || '');
+      const normalized = volunteerId.startsWith('vol_') ? volunteerId : `vol_${volunteerId}`;
+      if (request.status === 'OPEN_FOR_CLAIM' || request.volunteerId === normalized) return request;
+      throw httpError(403, 'FORBIDDEN', 'This request is not available to you');
+    }
+    throw httpError(403, 'FORBIDDEN', 'You cannot view this request');
   }
 
   async function listRequests(user, query = {}) {
-    if (query.status) return requests.queryByStatus(query.status);
-    if (query.region) return requests.queryByRegionStatus(query.region, query.status || 'SUBMITTED');
-    if (user?.role === 'ADMIN' || user?.role === 'NGO') return requests.queryByStatus(query.status || 'PENDING_APPROVAL');
+    if (user?.role === 'ADMIN') {
+      if (query.status) return requests.queryByStatus(query.status);
+      if (query.region) return requests.queryByRegionStatus(query.region, query.status || 'SUBMITTED');
+      return requests.queryByStatus('PENDING_APPROVAL');
+    }
+    if (user?.role === 'NGO') {
+      const scope = new Set(Array.isArray(user.ngoIds) ? user.ngoIds : []);
+      let rows;
+      if (query.status) rows = await requests.queryByStatus(query.status);
+      else if (query.region) rows = await requests.queryByRegionStatus(query.region, query.status || 'SUBMITTED');
+      else rows = await requests.queryByStatus('PENDING_APPROVAL');
+      const visible = [];
+      for (const request of rows || []) {
+        if (await canNgoViewRequest(request, scope)) visible.push(request);
+      }
+      return visible;
+    }
     return requests.queryByCitizen(user.userId);
   }
 

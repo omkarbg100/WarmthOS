@@ -8,6 +8,11 @@ commit real secrets.
 
 `APP_ENV` is the main mode switch: `local` or `aws`.
 
+The current AWS deployment uses `APP_ENV=aws`, `AWS_REGION=ap-south-1`, and
+`https://<cloudfront-domain>` as the frontend/CORS origin (API base
+`https://<cloudfront-domain>/api`). See
+[aws-setup.md](./aws-setup.md) for deployed resource IDs and demo accounts.
+
 ## Mode and ports
 
 | Variable | Notes |
@@ -37,6 +42,10 @@ Inside containers the API listens on `PORT=3000` and the AI agent on
 Terraform sets `CORS_ORIGIN` and `FRONTEND_URL` to the CloudFront URL in ECS
 task definitions. Browser API calls go to
 `https://<cloudfront-domain>/api/*`, which CloudFront forwards to the ALB.
+In the current deployment these are
+`https://<cloudfront-domain>` and
+`https://<cloudfront-domain>/api`; the ALB origin is
+`warmthos-aws-alb-419372916.ap-south-1.elb.amazonaws.com`.
 
 ## Security and auth
 
@@ -49,7 +58,9 @@ task definitions. Browser API calls go to
   and `AUTH_MODE=aws`.
 - Frontend: `VITE_API_BASE_URL`, `VITE_AUTH_MODE=local|aws`,
   `VITE_AWS_REGION`, `VITE_COGNITO_USER_POOL_ID`,
-  `VITE_COGNITO_CLIENT_ID`.
+  `VITE_COGNITO_CLIENT_ID`. Current deployment: `VITE_AUTH_MODE=aws`,
+  `VITE_AWS_REGION=ap-south-1`, pool `<cognito-user-pool-id>`, client
+  `<cognito-app-client-id>`.
 
 ## Demo role login
 
@@ -69,9 +80,20 @@ Cognito sign-in through Amplify. For GitHub Actions deployments, set the
 email values as repository variables and passwords as repository secrets.
 Docker Compose passes these values as frontend build arguments.
 
+The deployed AWS demo identities are confirmed Cognito users
+`demo.citizen@example.com`, `demo.ngo@example.com`,
+`demo.volunteer@example.com`, and `demo.admin@example.com`, using the demo
+passwords listed in [aws-setup.md](./aws-setup.md#3-prepare-demo-users). Their
+roles are written to Cognito `custom:role` and synced into DynamoDB on first
+login.
+
 ## AI agent
 
 - `AI_MODE=mock|bedrock`; local default is `mock`, AWS default is `bedrock`.
+  The current deployed tasks use `AI_MODE=bedrock`, but Nova 2 Lite global
+  cross-region quotas are currently 0 RPM/TPM, so `Converse` calls are
+  throttled and the service returns `mock-fallback` grounded responses until
+  AWS approves a quota increase.
 - `BEDROCK_MODEL_ID=global.amazon.nova-2-lite-v1:0` (Amazon Nova 2 Lite,
   global inference profile; no Anthropic first-time-use form required).
 - `AWS_REGION`, `AWS_ENDPOINT_URL` (LocalStack locally; empty on AWS),
@@ -121,6 +143,8 @@ Defaults match the Terraform table names (`warmthos-users`,
 - `PENDING_REQUEST_SLA_ALERT_WINDOW_MINUTES=60`
 - `UNCLAIMED_ASSIGNMENT_MINUTES=30`
 - `LIVE_BOARD_STALE_MINUTES=15` (Blanket Run board stale-age threshold)
+- `AUTO_DISPATCH_NGO_RADIUS_KM=100` (admin auto-assign search radius around the
+  request before NGO coverage and stock checks)
 - `EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES=60`
 - `LOW_INVENTORY_THRESHOLD=5`
 - `LOW_INVENTORY_ALERT_WINDOW_MINUTES=360`
@@ -134,11 +158,14 @@ multi-service design are no longer part of the runtime.
   `SECRETS_MANAGER_PREFIX=warmthos/local` are retained for local/reference
   configuration; Terraform creates `/warmthos/aws/api` and
   `/warmthos/aws/ai-agent` log groups.
-- GitHub Actions `deploy.yml` uses secrets `AWS_REGION`, `AWS_ACCOUNT_ID`,
-  `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`, `ECS_CLUSTER`,
-  `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`, plus demo passwords;
-  variables `VITE_API_BASE_URL`, `VITE_COGNITO_*`, and demo emails.
+- GitHub Actions `deploy.yml` uses secrets `AWS_REGION` (`ap-south-1` for the
+  current stack), `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`,
+  `ECS_CLUSTER`, `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`, plus demo
+  passwords; variables `VITE_API_BASE_URL`, `VITE_COGNITO_*`, and demo emails.
+  The current deployment was instead performed manually with the AWS CLI
+  (`AWS_PROFILE=warmthos`); the workflow was not exercised for this release.
 - Terraform outputs supply the CloudFront URL, frontend bucket, distribution
-  ID, API base URL, ECS/ECR details, and Cognito IDs.
+  ID, API base URL, ECS/ECR details, and Cognito IDs. Current live values are
+  recorded in [aws-setup.md](./aws-setup.md#0-current-deployed-environment).
 - The optional `deployment_docker.yml` workflow deploys Compose to a VPS over
   SSH and requires `DOCKER_*`/SSH secrets and a server `.env`.

@@ -27,6 +27,7 @@ import { createMatchingValidationService } from './modules/relief/services/match
 import { createAssignmentService } from './modules/relief/services/assignmentService.js';
 import { createRecommendationService } from './modules/relief/services/recommendationService.js';
 import { createApprovalService } from './modules/relief/services/approvalService.js';
+import { createAutoDispatchService } from './modules/relief/services/autoDispatchService.js';
 import { createBlanketRunService } from './modules/relief/services/blanketRunService.js';
 import { createReliefRoutes } from './modules/relief/routes/relief.routes.js';
 import { createAuditRepository } from './modules/admin/repositories/auditRepository.js';
@@ -103,6 +104,7 @@ export function createApp(overrides = {}) {
       events,
       logger,
       inventoryService,
+      volunteers: authRepositories.volunteers,
     });
     const matching = createMatchingValidationService({
       config,
@@ -132,6 +134,7 @@ export function createApp(overrides = {}) {
       assignmentService,
       matching,
       blanketRunService,
+      autoDispatchService: null,
       requestService: createRequestService({
         config,
         repositories,
@@ -153,7 +156,16 @@ export function createApp(overrides = {}) {
       matching,
       inventoryService,
       assignmentService,
+      volunteers: authRepositories.volunteers,
       events,
+      logger,
+    });
+    reliefServices.autoDispatchService = createAutoDispatchService({
+      config,
+      repositories,
+      serviceClient,
+      inventoryService,
+      approvalService: reliefServices.approvalService,
       logger,
     });
     if (events?.setRecommendationService) events.setRecommendationService(reliefServices.recommendationService);

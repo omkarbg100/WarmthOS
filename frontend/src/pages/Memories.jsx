@@ -1,6 +1,7 @@
 import { HandHeart } from 'lucide-react';
 import PublicNav from '../components/PublicNav';
 import PublicFooter from '../components/PublicFooter';
+import PublicCta from '../components/PublicCta';
 
 const memories = [
   { src: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=900&q=80', alt: 'Volunteers distributing supplies' },
@@ -31,66 +32,74 @@ const organizations = [
 
 export default function Memories() {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-hidden">
-      <PublicNav />
-      <section className="pt-28 pb-10">
-        <div className="mx-auto max-w-7xl px-4 py-10 text-center">
-          <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">Memories</p>
-          <h1 className="mt-4 text-4xl sm:text-5xl font-extrabold leading-tight">Moments we&apos;ll <span className="text-amber-400">never forget.</span></h1>
-          <p className="mt-5 max-w-2xl mx-auto text-lg text-slate-300 leading-relaxed">Faces, hands, and hearts behind every winter relief drive, captured in moments of care.</p>
-        </div>
-      </section>
+    <div className="portal min-h-screen overflow-x-hidden bg-canvas text-navy">
+      <PublicNav light />
+      <main>
+        <section className="mx-auto max-w-7xl px-4 pb-6 pt-28 text-center">
+          <p className="eyebrow">Memories</p>
+          <h1 className="mt-2 text-3xl font-extrabold leading-tight tracking-tight text-navy sm:text-4xl lg:text-5xl">Moments we&apos;ll <span className="text-accent">never forget.</span></h1>
+          <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-slate-500 sm:text-base">Faces, hands, and hearts behind every winter relief drive, captured in moments of care.</p>
+        </section>
 
-      <section className="pb-16 space-y-5">
-        <div className="marquee">
-          <div className="marquee-track">
-            {[...memories, ...memories].map((m, i) => (
-              <div key={`a-${i}`} className="marquee-item">
-                <img src={m.src} alt={m.alt} className="h-56 sm:h-64 w-80 sm:w-96 object-cover rounded-2xl border border-slate-800" loading="lazy" />
-              </div>
-            ))}
+        <section className="space-y-5 pb-8">
+          <div className="marquee">
+            <div className="marquee-track">
+              {[...memories, ...memories].map((m, i) => (
+                <div key={`a-${i}`} className="marquee-item w-80 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-panel sm:w-96">
+                  <img src={m.src} alt={m.alt} className="h-52 w-full rounded-xl object-cover sm:h-64" loading="lazy" />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-        <div className="marquee">
-          <div className="marquee-track marquee-reverse">
-            {[...memories, ...memories].map((m, i) => (
-              <div key={`b-${i}`} className="marquee-item">
-                <img src={m.src} alt={m.alt} className="h-56 sm:h-64 w-80 sm:w-96 object-cover rounded-2xl border border-slate-800" loading="lazy" />
-              </div>
-            ))}
+          <div className="marquee">
+            <div className="marquee-track marquee-reverse">
+              {[...memories, ...memories].map((m, i) => (
+                <div key={`b-${i}`} className="marquee-item w-80 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-panel sm:w-96">
+                  <img src={m.src} alt={m.alt} className="h-52 w-full rounded-xl object-cover sm:h-64" loading="lazy" />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-        <div className="marquee">
-          <div className="marquee-track">
-            {[...memories, ...memories].map((m, i) => (
-              <div key={`c-${i}`} className="marquee-item">
-                <img src={m.src} alt={m.alt} className="h-56 sm:h-64 w-80 sm:w-96 object-cover rounded-2xl border border-slate-800" loading="lazy" />
-              </div>
-            ))}
+          <div className="marquee">
+            <div className="marquee-track">
+              {[...memories, ...memories].map((m, i) => (
+                <div key={`c-${i}`} className="marquee-item w-80 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-panel sm:w-96">
+                  <img src={m.src} alt={m.alt} className="h-52 w-full rounded-xl object-cover sm:h-64" loading="lazy" />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="pb-20">
-        <div className="mx-auto max-w-7xl px-4">
-          <div className="text-center max-w-2xl mx-auto">
-            <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">Our Partners</p>
-            <h2 className="mt-3 text-3xl sm:text-4xl font-bold">NGOs & organizations <span className="text-amber-400">behind these moments.</span></h2>
+        <section className="mx-auto max-w-7xl px-4 py-8">
+          <div className="mx-auto max-w-2xl text-center">
+            <p className="eyebrow">Our Partners</p>
+            <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">NGOs &amp; organizations <span className="text-accent">behind these moments.</span></h2>
           </div>
-          <div className="mt-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {organizations.map((name) => (
-              <div key={name} className="rounded-2xl border border-slate-800 bg-slate-900/60 px-5 py-5 text-center hover-lift">
-                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-400/10 text-amber-400">
+              <div key={name} className="card text-center transition hover:border-orange-200 hover:shadow-md">
+                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-accent">
                   <HandHeart size={20} />
                 </div>
-                <p className="font-semibold text-slate-100 text-sm">{name}</p>
-                <p className="mt-1 text-xs text-slate-500">Partner Organization</p>
+                <p className="text-sm font-bold text-navy">{name}</p>
+                <p className="mt-1 text-[11px] text-slate-500">Partner Organization</p>
               </div>
             ))}
           </div>
-        </div>
-      </section>
-      <PublicFooter />
+        </section>
+
+        <PublicCta
+          eyebrow="Join the mission"
+          title="Be part of the next memory."
+          description="Volunteer, partner as an NGO, or support a drive in your city."
+          primaryTo="/register"
+          primaryLabel="Get started"
+          secondaryTo="/past-drives"
+          secondaryLabel="View past drives"
+        />
+      </main>
+      <PublicFooter light />
     </div>
   );
 }

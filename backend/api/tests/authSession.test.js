@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { jwtVerify } from 'jose';
 import { createApp } from '../index.js';
+import { signLocalJwt } from '../lib/jwt.js';
 import { createAuthService } from '../modules/auth/services/authService.js';
 
 function listen(app) {
@@ -168,6 +169,85 @@ test('NGO registration returns a fresh linked-NGO session and exposes owned NGO 
     const verifiedNgo = mineBody.ngos.find((ngo) => ngo.ngoId === first.ngo.ngoId);
     assert.equal(verifiedNgo.verificationStatus, 'VERIFIED');
     assert.equal(verifiedNgo.name, 'First Relief NGO');
+  } finally {
+    server.close();
+  }
+});
+
+test('NGO registry and profiles are restricted to admins and authorized NGO teams', async () => {
+  const { config, service, users } = buildAuthHarness();
+  const ownerA = await service.registerUser({ email: 'owner-a@example.com', password: 'password123', name: 'Owner A', role: 'NGO' });
+  const ownerB = await service.registerUser({ email: 'owner-b@example.com', password: 'password123', name: 'Owner B', role: 'NGO' });
+  const citizen = await service.registerUser({ email: 'citizen@example.com', password: 'password123', name: 'Citizen' });
+  const ngoA = (await service.registerNgo(ownerA.user.userId, {
+    name: 'NGO A', region: 'Delhi', latitude: 28.6139, longitude: 77.209, coverageRadiusKm: 25, categories: ['BLANKETS'],
+  })).ngo;
+  const ngoB = (await service.registerNgo(ownerB.user.userId, {
+    name: 'NGO B', region: 'Delhi', latitude: 28.62, longitude: 77.21, coverageRadiusKm: 25, categories: ['FOOD'],
+  })).ngo;
+
+  const admin = {
+    userId: 'usr_admin', email: 'admin@example.com', name: 'Admin', role: 'ADMIN',
+    ngoIds: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  users.set(admin.userId, admin);
+  const adminToken = await signLocalJwt(config, admin);
+
+  const notificationService = { async list() { return []; }, async markRead() { return {}; }, async setPreferences() { return {}; } };
+  const { app } = createApp({
+    config,
+    authService: service,
+    reliefServices: {
+      requestService: {},
+      inventoryService: {},
+      blanketRunService: { async getBoard(user) { return { viewer: { role: user.role }, open: [] }; } },
+    },
+    notificationService,
+    adminService: { async overview() { return {}; } },
+  });
+  const { server, url } = await listen(app);
+
+  try {
+    const listByNgo = await fetch(`${url}/api/auth/ngos`, {
+      headers: { authorization: `Bearer ${ownerA.token}` },
+    });
+    assert.equal(listByNgo.status, 403);
+
+    const listByAdmin = await fetch(`${url}/api/auth/ngos`, {
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(listByAdmin.status, 200);
+    assert.deepEqual(new Set((await listByAdmin.json()).ngos.map((ngo) => ngo.ngoId)), new Set([ngoA.ngoId, ngoB.ngoId]));
+
+    const ownProfile = await fetch(`${url}/api/auth/ngos/${ngoA.ngoId}`, {
+      headers: { authorization: `Bearer ${ownerA.token}` },
+    });
+    assert.equal(ownProfile.status, 200);
+    assert.equal((await ownProfile.json()).ngo.ngoId, ngoA.ngoId);
+
+    const otherProfile = await fetch(`${url}/api/auth/ngos/${ngoB.ngoId}`, {
+      headers: { authorization: `Bearer ${ownerA.token}` },
+    });
+    assert.equal(otherProfile.status, 403);
+
+    const adminProfile = await fetch(`${url}/api/auth/ngos/${ngoB.ngoId}`, {
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(adminProfile.status, 200);
+
+    const citizenCreate = await fetch(`${url}/api/auth/ngos`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${citizen.token}` },
+      body: JSON.stringify({ name: 'Citizen NGO', region: 'Delhi', latitude: 28.61, longitude: 77.2, coverageRadiusKm: 20, categories: ['FOOD'] }),
+    });
+    assert.equal(citizenCreate.status, 403);
+
+    const citizenVolunteerProfile = await fetch(`${url}/api/auth/volunteers/profile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${citizen.token}` },
+      body: JSON.stringify({ name: 'Citizen Volunteer', region: 'Delhi', latitude: 28.61, longitude: 77.2 }),
+    });
+    assert.equal(citizenVolunteerProfile.status, 403);
   } finally {
     server.close();
   }

@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { BellRing, Sparkles, Package, Shield, ArrowRight } from 'lucide-react';
 import PublicNav from '../components/PublicNav';
 import PublicFooter from '../components/PublicFooter';
+import PublicPageHero from '../components/PublicPageHero';
+import PublicCta from '../components/PublicCta';
 
 const work = [
   { icon: BellRing, title: 'Request Help, Fast', desc: 'Citizens raise winter-relief requests in minutes. Our system captures location, urgency, and needs so nothing gets lost.' },
@@ -19,70 +21,79 @@ const steps = [
 
 export default function Work() {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <PublicNav />
-      <section className="relative pt-28 pb-16 overflow-hidden">
-        <div className="absolute inset-0">
-          <img src="https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=1800&q=80" alt="Food and supplies for community" className="h-full w-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/90 to-slate-950/45" />
-        </div>
-        <div className="relative mx-auto max-w-7xl px-4 py-16">
-          <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">What We Do</p>
-          <h1 className="mt-4 text-4xl sm:text-5xl font-extrabold leading-tight max-w-3xl">One platform. <span className="text-amber-400">Real impact.</span></h1>
-          <p className="mt-6 max-w-2xl text-lg text-slate-300 leading-relaxed">WarmthOS handles the full journey of winter relief, from a cry for help to a warm delivery at the door.</p>
-        </div>
-      </section>
+    <div className="portal min-h-screen bg-canvas text-navy">
+      <PublicNav light />
+      <main>
+        <PublicPageHero
+          eyebrow="What We Do"
+          title={<>One platform. <span className="text-accent">Real impact.</span></>}
+          subtitle="WarmthOS handles the full journey of winter relief, from a cry for help to a warm delivery at the door."
+          image="https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=1800&q=80"
+          imageAlt="Food and supplies for community"
+          imageCaption="Food and supplies moving through the relief network"
+          actions={(
+            <>
+              <Link to="/register" className="btn-primary gap-2">Join the mission <ArrowRight size={16} /></Link>
+              <Link to="/about" className="btn-secondary border-white/15 bg-white/10 text-white hover:bg-white/15">About WarmthOS</Link>
+            </>
+          )}
+        />
 
-      <section className="py-20">
-        <div className="mx-auto max-w-7xl px-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {work.map((w) => (
-            <div key={w.title} className="card hover-lift group">
-              <div className="h-12 w-12 rounded-xl bg-amber-400/10 text-amber-400 flex items-center justify-center group-hover:bg-amber-400 group-hover:text-slate-950 transition">
-                <w.icon size={24} />
-              </div>
-              <h3 className="mt-5 text-lg font-semibold">{w.title}</h3>
-              <p className="mt-2 text-sm text-slate-400 leading-relaxed">{w.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="py-20 bg-slate-900/30 border-y border-slate-800/60">
-        <div className="mx-auto max-w-7xl px-4 grid lg:grid-cols-2 gap-14 items-center">
-          <div>
-            <p className="text-amber-400 font-semibold tracking-widest uppercase text-sm">How It Works</p>
-            <h2 className="mt-3 text-3xl sm:text-4xl font-bold">From request to <span className="text-amber-400">relief.</span></h2>
-            <div className="mt-10 space-y-8">
-              {steps.map((s) => (
-                <div key={s.num} className="flex gap-5">
-                  <div className="text-amber-400 font-bold text-lg w-10 flex-shrink-0">{s.num}</div>
-                  <div>
-                    <h3 className="font-semibold text-lg">{s.title}</h3>
-                    <p className="mt-1 text-slate-400 text-sm leading-relaxed">{s.desc}</p>
-                  </div>
+        <section className="mx-auto max-w-7xl px-4 py-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {work.map((w) => (
+              <div key={w.title} className="card transition hover:border-orange-200 hover:shadow-md">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-accent">
+                  <w.icon size={21} />
                 </div>
-              ))}
-            </div>
+                <h3 className="mt-4 text-base font-extrabold text-navy">{w.title}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-500">{w.desc}</p>
+              </div>
+            ))}
           </div>
-          <div className="relative">
-            <div className="absolute -inset-4 rounded-3xl bg-amber-400/10 blur-2xl" />
-            <img src="https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=1200&q=80" alt="Volunteers distributing blankets" className="relative rounded-3xl object-cover w-full h-[480px] shadow-2xl" />
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="py-16">
-        <div className="mx-auto max-w-7xl px-4">
-          <div className="rounded-3xl border border-amber-400/20 bg-gradient-to-r from-amber-500/15 via-slate-900 to-slate-900 p-10 md:p-14 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
-            <div>
-              <h2 className="text-3xl font-bold">Ready to make a difference?</h2>
-              <p className="mt-3 text-slate-300 max-w-xl">Join the platform and help us coordinate warmth for those who need it most.</p>
+        <section className="mx-auto max-w-7xl px-4 py-6">
+          <div className="grid gap-6 lg:grid-cols-[1.05fr_1fr]">
+            <div className="card">
+              <p className="eyebrow">How It Works</p>
+              <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">From request to <span className="text-accent">relief.</span></h2>
+              <div className="mt-6 space-y-3">
+                {steps.map((s) => (
+                  <div key={s.num} className="flex gap-4 rounded-xl border border-slate-100 bg-canvas/60 p-3.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-extrabold text-accent shadow-sm">{s.num}</div>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-navy">{s.title}</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500">{s.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-            <Link to="/register" className="btn-primary px-6 py-3 text-base gap-2">Get Started <ArrowRight size={18} /></Link>
+            <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-2 shadow-panel">
+              <img
+                src="https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=1200&q=80"
+                alt="Volunteers distributing blankets"
+                className="h-full min-h-[420px] w-full rounded-xl object-cover"
+              />
+              <div className="absolute bottom-5 left-5 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-semibold text-navy shadow-sm backdrop-blur">
+                Volunteers distributing blankets
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
-      <PublicFooter />
+        </section>
+
+        <PublicCta
+          eyebrow="Join the mission"
+          title="Ready to make a difference?"
+          description="Join the platform and help us coordinate warmth for those who need it most."
+          primaryTo="/register"
+          primaryLabel="Get started"
+          secondaryTo="/"
+          secondaryLabel="Back to home"
+        />
+      </main>
+      <PublicFooter light />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Flame } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const roleLinks = {
@@ -17,7 +18,9 @@ export default function Layout() {
       <header className="border-b border-slate-800 bg-slate-950/90">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4">
           <Link to={home} className="flex items-center gap-2">
-            <span className="inline-block h-3 w-3 rounded-full bg-amber-400" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-navy">
+              <Flame size={16} strokeWidth={2.4} />
+            </span>
             <span className="text-lg font-bold tracking-tight">WarmthOS</span>
             <span className="ml-2 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">{user?.role}</span>
           </Link>

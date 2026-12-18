@@ -123,6 +123,7 @@ export function createBlanketRunService({
       .filter((volunteer) => {
         if (!volunteer?.volunteerId) return false;
         if (volunteer.availability && volunteer.availability !== 'AVAILABLE') return false;
+        if (volunteer.reservedForRequestId) return false;
         return !activeAssignees.has(normalizeVolunteerId(volunteer.volunteerId));
       })
       .map((volunteer) => {
@@ -212,12 +213,16 @@ export function createBlanketRunService({
         return null;
       })
       : null;
-    const canClaim = user.role === 'VOLUNTEER' && profile?.availability === 'AVAILABLE';
+    const canClaim = user.role === 'VOLUNTEER'
+      && profile?.availability === 'AVAILABLE'
+      && !profile?.reservedForRequestId;
     const claimBlockedReason = user.role !== 'VOLUNTEER'
       ? null
       : (!profile
         ? 'VOLUNTEER_PROFILE_REQUIRED'
-        : (profile.availability !== 'AVAILABLE' ? 'VOLUNTEER_NOT_AVAILABLE' : null));
+        : (profile.availability !== 'AVAILABLE'
+          ? 'VOLUNTEER_NOT_AVAILABLE'
+          : (profile.reservedForRequestId ? 'VOLUNTEER_ALREADY_ASSIGNED' : null)));
 
     const region = String(query.region || '').trim();
     const category = String(query.category || '').trim();
@@ -563,6 +568,15 @@ export function createBlanketRunService({
     if (!actor?.userId || actor.role !== 'VOLUNTEER') {
       throw httpError(403, 'FORBIDDEN', 'Only volunteers can claim a bundle');
     }
+    const request = await requests.getById(requestId);
+    if (!request) throw httpError(404, 'REQUEST_NOT_FOUND', 'Request not found');
+    if (['ASSIGNED', 'IN_TRANSIT'].includes(request.status) && request.assignmentId) {
+      throw httpError(409, 'ALREADY_CLAIMED', 'This bundle has already been claimed');
+    }
+    if (request.status !== 'OPEN_FOR_CLAIM' || request.assignmentId || !request.openToken || !request.ngoId) {
+      throw httpError(409, 'INVALID_STATE', `Cannot claim request in state ${request.status}`);
+    }
+
     const volunteerId = normalizeVolunteerId(actor.userId);
     const profile = volunteers?.getById
       ? await volunteers.getById(volunteerId).catch(() => null)
@@ -573,14 +587,8 @@ export function createBlanketRunService({
     if (profile.availability !== 'AVAILABLE') {
       throw httpError(409, 'VOLUNTEER_NOT_AVAILABLE', 'Set your availability to AVAILABLE before claiming a bundle');
     }
-
-    const request = await requests.getById(requestId);
-    if (!request) throw httpError(404, 'REQUEST_NOT_FOUND', 'Request not found');
-    if (['ASSIGNED', 'IN_TRANSIT'].includes(request.status) && request.assignmentId) {
-      throw httpError(409, 'ALREADY_CLAIMED', 'This bundle has already been claimed');
-    }
-    if (request.status !== 'OPEN_FOR_CLAIM' || request.assignmentId || !request.openToken || !request.ngoId) {
-      throw httpError(409, 'INVALID_STATE', `Cannot claim request in state ${request.status}`);
+    if (profile.reservedForRequestId) {
+      throw httpError(409, 'VOLUNTEER_ALREADY_ASSIGNED', 'You already have an active assignment');
     }
 
     let ngo = null;
@@ -593,6 +601,16 @@ export function createBlanketRunService({
       ? { name: ngo.name, latitude: ngo.latitude, longitude: ngo.longitude }
       : null;
 
+    const reservationId = `rsv_${randomUUID()}`;
+    let volunteerReserved = false;
+    if (volunteers?.reserveForRequest) {
+      const reservation = await volunteers.reserveForRequest(volunteerId, requestId, reservationId);
+      if (!reservation.ok) {
+        throw httpError(409, 'VOLUNTEER_ALREADY_ASSIGNED', 'You already have an active assignment');
+      }
+      volunteerReserved = true;
+    }
+
     let assignment;
     try {
       assignment = await assignmentService.claim(request, {
@@ -600,10 +618,16 @@ export function createBlanketRunService({
         volunteerName: profile.name || actor.email || 'Volunteer',
         pickup,
         actorId: actor.userId,
+        ...(volunteerReserved ? { volunteerReservationId: reservationId } : {}),
       });
     } catch (err) {
-      if (err.code === 'ALREADY_CLAIMED') {
-        throw err;
+      if (volunteerReserved) {
+        await volunteers.releaseReservation(volunteerId, reservationId)
+          .catch((releaseErr) => logger?.warn?.('Claim volunteer reservation release failed', {
+            error: releaseErr.message,
+            requestId,
+            volunteerId,
+          }));
       }
       throw err;
     }

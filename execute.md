@@ -1,6 +1,13 @@
 # WarmthOS — Step-by-Step Build & Execution Plan
 
-> Current runtime note: the implementation has been simplified to `frontend`, `api`, `ai-agent`, and `localstack`; the microservice/queue/workflow steps below are historical build notes.
+> **Current runtime note:** the implementation has been simplified to
+> `frontend`, `api`, `ai-agent`, and `localstack` locally; the
+> microservice/queue/workflow steps below are historical build notes. The
+> deployed AWS stack is live at https://<cloudfront-domain> in
+> `ap-south-1` (CloudFront/WAF + S3, ALB + ECS Fargate, Cognito, DynamoDB, S3,
+> Location, Secrets Manager, ECR, CloudWatch). See
+> [docs/aws-setup.md](./docs/aws-setup.md) for current deployment details and
+> [docs/architecture.md](./docs/architecture.md) for the current architecture.
 
 > Based on [`Readme.md`](./Readme.md) and [`WarmthOS_AWS_Architecture (2).drawio`](./WarmthOS_AWS_Architecture%20(2).drawio), structured as strictly independent microservices (`backend/gateway`, `backend/services/*`, `frontend`, `infra`, `.github/workflows`) with no shared backend code layer.
 >
@@ -21,9 +28,9 @@ Selected by a single variable `APP_ENV` in the root `.env`. Every service derive
 | Auth | local HS256 JWT | Cognito JWKS verification |
 | AI | deterministic mock (`AI_MODE=mock`) | Amazon Bedrock via Strands |
 | Location | Haversine fallback | Amazon Location Service |
-| Workflow | in-process workflow-runner | AWS Step Functions (`waitForTaskToken`) |
-| Messaging | LocalStack SQS/SNS | real SQS/SNS |
-| Frontend hosting | Docker + nginx | Amplify + CloudFront |
+| Workflow | in-process AI dispatch | in-process AI dispatch (no Step Functions) |
+| Messaging | in-process events | in-process events (no SQS/SNS) |
+| Frontend hosting | Docker + nginx | S3 + CloudFront + AWS WAF |
 | Backend hosting | docker-compose | ECS Fargate + ALB + ECR |
 
 Docker entrypoints: `docker-compose.yml` (local full stack) and `docker-compose.aws.yml` (override to run containers against real AWS). Terraform lives in `infra/terraform/`.
@@ -250,7 +257,7 @@ Implement the multi-step relief workflow and scheduled checks across Step Functi
 ---
 
 ### Step 9 — Frontend Application (`frontend/` — React + Tailwind CSS + Amplify/Cognito)
-Build the role-based WarmthOS web interface hosted on AWS Amplify + CloudFront.
+Build the role-based WarmthOS web interface hosted on private S3 + CloudFront + AWS WAF (Amplify SDK for Cognito auth).
 
 - [ ] **9.1 App Shell, Cognito Auth & API Client**
   - Configure `package.json` (`react`, `react-router-dom`, `@tanstack/react-query`, `axios`, `aws-amplify`, `lucide-react`, Tailwind CSS) and set `envDir: '..'` in `vite.config.js` so Vite reads `VITE_*` variables from the single root `.env`.

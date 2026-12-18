@@ -2,15 +2,25 @@
 
 > **Current runtime:** The AI agent is called directly by the unified API
 > service via `AI_SERVICE_URL`. Notifications and AI triggers run in-process;
-> no SQS or Step Functions pipeline is involved.
+> no SQS or Step Functions pipeline is involved. In the deployed AWS stack
+> (`ap-south-1`), the ECS tasks set `AI_MODE=bedrock`; the AI service is
+> reachable, but Nova 2 Lite runtime quotas are currently zero, so requests
+> fall back to deterministic grounded output (`model="mock-fallback"`).
 
 ## 1. Which LLM is used currently?
 
-**Short answer for this checkout, right now: no LLM is being called.**
-`APP_ENV=local` and `AI_MODE=mock` are set in the root `.env`, and
-`GET http://localhost:3003/health` reports `"aiMode": "mock"`. In `mock`
-mode every recommendation is produced by a deterministic, rule-based
-generator (`build_recommendation()` in
+**Short answer for the deployed AWS environment:** the service is configured
+for Amazon Bedrock, but the account currently has **zero Nova 2 Lite global
+cross-region runtime quotas** (0 RPM/TPM). `Converse` returns
+`ThrottlingException: Too many tokens per day`, so every request currently
+returns the grounded deterministic fallback with `model="mock-fallback"`. The
+Bedrock inference profile itself is `ACTIVE`; increasing the Service Quotas
+limits is required before model-generated responses can be verified.
+
+**Short answer for local development:** `APP_ENV=local` and `AI_MODE=mock` are
+set in the root `.env`, and `GET http://localhost:3003/health` reports
+`"aiMode": "mock"`. In `mock` mode every recommendation is produced by a
+deterministic, rule-based generator (`build_recommendation()` in
 `backend/ai-agent/app/agents.py`); the `model` field in outputs is
 `"mock-deterministic"`. (If Bedrock calls are attempted but fail, outputs
 fall back to grounded deterministic content with `model="mock-fallback"`.)
@@ -19,8 +29,9 @@ fall back to grounded deterministic content with `model="mock-fallback"`.)
 Specifically **Amazon Nova 2 Lite**, Bedrock inference profile id
 **`global.amazon.nova-2-lite-v1:0`**, invoked through the
 **Strands Agents SDK** (`strands-agents`) `BedrockModel`, in
-**AWS_REGION** (default `us-east-1`; the default model uses the global
-inference profile). The model id is configurable via
+**AWS_REGION** (Terraform default `us-east-1`; current deployment
+`ap-south-1`; the default model uses the global inference profile). The model
+id is configurable via
 **`BEDROCK_MODEL_ID`**; it is not hard-coded — every reference in this repo
 (including `.env`, `.env.example`, `.env.aws.example`, Terraform, secrets
 templates, and `app/config.py`) uses the same default value
@@ -42,11 +53,15 @@ a Bedrock-compatible proxy exists). In `APP_ENV=aws`, `AI_MODE` defaults to
 `bedrock:InvokeModelWithResponseStream` on the model (`infra/iam/ai-agent.json`,
 Terraform `aws_iam_role.task["ai-agent"]`, `infra/secrets/bedrock.template.json`
 for accounts without instance-role access). **Bedrock model access must be
-enabled in the AWS account** for Amazon Nova 2 Lite in the target region;
-Nova does not require the Anthropic first-time-use form. The Terraform task
-policy allows the regional and global inference profiles as well as the
-underlying foundation models. Verify with `python -m pytest`, `GET /health`,
-then a real `POST /api/ai/analyze-request`.
+enabled in the AWS account** for Amazon Nova 2 Lite in the target region,
+and the account must have non-zero global cross-region runtime quotas
+(RPM/TPM). Nova does not require the Anthropic first-time-use form. The
+Terraform task policy allows the regional and global inference profiles as
+well as the underlying foundation models. In the current deployment the
+inference profile is `ACTIVE` but the runtime quotas are `0`, which produces
+`ThrottlingException: Too many tokens per day` and the `mock-fallback` path.
+Verify with `python -m pytest`, `GET /health`, the Bedrock quota check, then a
+real `POST /api/ai/analyze-request`.
 
 ## 2. Current (mock) behavior in detail
 
@@ -142,9 +157,9 @@ validation `min_length=1`; context truncated.
 
 ### 3.3 Approved tools (read-only)
 
-Registered as Strands `@tool`s. **No write tools.** HTTP to `Relief Core`
-+ `Auth` internal APIs with `x-internal-secret`, 8 s timeout, silent
-degradation (`None` / empty). Names + descriptions are what the model sees.
+Registered as Strands `@tool`s. **No write tools.** HTTP to the unified API's
+internal endpoints with `x-internal-secret`, 8 s timeout, silent degradation
+(`None` / empty). Names + descriptions are what the model sees.
 
 | Tool | Backing call | Returns |
 |---|---|---|
@@ -168,12 +183,13 @@ degradation (`None` / empty). Names + descriptions are what the model sees.
 }
 ```
 
-`AssistantResponse`: `{ answer, model }`. Relief Core `recommendationSchema`
-re-validates `assistanceType`, `urgency`, `priorityScore` 0–100, `rankedNgos`
-(`ngoId`, `distanceKm?`, `reasoning`), `candidateVolunteers`, `requestId`;
-invalid AI output → `4xx VALIDATION_ERROR`, workflow `NotifyFailure`, no
-consequential writes. AI recommendation stored on request `aiRecommendation`
-+ `warmthos-recommendations`; request `PENDING_APPROVAL`.
+`AssistantResponse`: `{ answer, model }`. The unified API's
+`recommendationSchema` re-validates `assistanceType`, `urgency`,
+`priorityScore` 0–100, `rankedNgos` (`ngoId`, `distanceKm?`, `reasoning`),
+`candidateVolunteers`, and `requestId`; invalid AI output returns a
+`4xx VALIDATION_ERROR` with no consequential writes. The AI recommendation is
+stored on the request and in `warmthos-recommendations`; the request moves to
+`PENDING_APPROVAL`.
 
 ## 4. Prompts
 
@@ -212,16 +228,17 @@ From `Readme.md`, `execute.md`, code comments, system prompts:
   inventory, or mutates any state. "AI recommends; backend rules validate."
 - **Human-in-the-loop.** Consequential actions require Admin or authorized
   NGO approval; `matchingValidationService` re-validation + atomic reservation
-  run again server-side regardless of AI output; assignments + rejections
-  audited; optional Step Functions `waitForTaskToken`.
+  run again server-side regardless of AI output; assignments + rejections are
+  audited.
 - **Grounding.** Facts must come from tool outputs / stored data; no invented
   facts; graceful `None` / empty on upstream failure; say when data is
   unavailable; deterministic grounded fallback; strict Pydantic schemas;
   `priorityScore` clamped 0–100.
 - **Scope.** Approved read-only tools only; no arbitrary DB/S3/shell/network
   tools; no secrets in prompts; context truncation; internal-secret
-  protection; rate limiting at gateway; least-privilege IAM
-  (`bedrock:InvokeModel`, read-only data access for AI service role).
+  protection; rate limiting in the unified API; least-privilege IAM
+  (`bedrock:InvokeModel*` and log permissions for the AI task role; the AI
+  service reaches data only through the API's read-only internal tools).
 - **Humans remain accountable.** Backend validation + human approval control
   real-world consequences; monitoring + audit trail.
 
@@ -230,13 +247,13 @@ From `Readme.md`, `execute.md`, code comments, system prompts:
 | Variable | Default | Purpose |
 |---|---|---|
 | `APP_ENV` | `local` | `local` / `aws`; `is_local = app_env != "aws"` |
-| `AI_MODE` | `mock` local / `bedrock` aws | `mock` or `bedrock`. **Currently `mock`.** |
+| `AI_MODE` | `mock` local / `bedrock` aws | `mock` or `bedrock`. Local checkout uses `mock`; deployed AWS sets `bedrock` (currently falls back due to zero Bedrock runtime quotas). |
 | `BEDROCK_MODEL_ID` | `global.amazon.nova-2-lite-v1:0` | Bedrock model / inference profile id |
-| `AWS_REGION` | `us-east-1` | Bedrock + AWS region |
+| `AWS_REGION` | `us-east-1` | Bedrock + AWS region (Terraform default; deployed stack uses `ap-south-1`) |
 | `AWS_ENDPOINT_URL` | `""` | LocalStack endpoint (local only); `""` in AWS |
 | `INTERNAL_SERVICE_SECRET` | `<local-internal-secret>` | service-to-service auth |
-| `RELIEF_SERVICE_URL` | `http://localhost:3002` | Relief Core base URL |
-| `AUTH_SERVICE_URL` | `http://localhost:3001` | Auth base URL |
+| `RELIEF_SERVICE_URL` | `http://localhost:3000` | Unified API base URL |
+| `AUTH_SERVICE_URL` | `http://localhost:3000` | Unified API base URL (auth endpoints) |
 | `PORT` / `AI_PORT` | `3003` | listen port |
 | `ENABLE_XRAY` | `false` | X-Ray |
 | `LOG_LEVEL` | `info` | logging |
@@ -281,5 +298,8 @@ Root `.env` loading: repo-root `.env` then local `.env` (`python-dotenv`).
 - `test_assistant_grounded_fallback`
 
 Bedrock-branch tests are **not** in the suite; enabling `AI_MODE=bedrock`
-requires real AWS Bedrock access + Strands; verify manually per §1. Regression
-tests for repository-level DynamoDB query fixes live in Auth, not here.
+requires real AWS Bedrock access + Strands; verify manually per §1. In the
+current AWS deployment the service is healthy and reachable with
+`AI_MODE=bedrock`, but zero Nova 2 Lite runtime quotas force the
+`mock-fallback` path. Regression tests for repository-level DynamoDB query
+fixes live in the API test suite, not here.
