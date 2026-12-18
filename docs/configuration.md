@@ -82,11 +82,12 @@ the only mode switch (`local` | `aws`). `is_local = app_env != "aws"`.
 unless read per service `config/env.js`.
 
 ## S3
-`S3_ATTACHMENTS_BUCKET=warmthos-relief-attachments`,
-`S3_NGO_DOCUMENTS_BUCKET=warmthos-ngo-documents`,
-`S3_DELIVERY_PROOFS_BUCKET=warmthos-delivery-proofs`,
-`S3_AUDIT_REPORTS_BUCKET=warmthos-audit-reports`, `S3_PRESIGN_EXPIRES_SEC=900`.
-Bucket CORS + public access blocking in production. `S3Client`
+`S3_BUCKET=warmthos-storage` (single bucket; object types isolated by prefix),
+`S3_PRESIGN_EXPIRES_SEC=900`. Prefixes: `relief-attachments/`,
+`ngo-documents/`, `delivery-proofs/`, `audit-reports/`. The legacy
+`S3_ATTACHMENTS_BUCKET` / `S3_NGO_DOCUMENTS_BUCKET` / `S3_DELIVERY_PROOFS_BUCKET`
+/ `S3_AUDIT_REPORTS_BUCKET` vars are still read as fallbacks when `S3_BUCKET`
+is unset. Bucket CORS + public access blocking in production. `S3Client`
 `requestChecksumCalculation=WHEN_REQUIRED`. LocalStack `forcePathStyle`.
 `S3_PUBLIC_ENDPOINT`.
 
@@ -113,16 +114,15 @@ Bucket CORS + public access blocking in production. `S3Client`
 - `UNCLAIMED_ASSIGNMENT_MINUTES=30`; `LOW_INVENTORY_THRESHOLD=5`;
   `RELIEF_CACHE_TTL_SEC=60`; `REDIS_KEY_PREFIX=warmthos:`; `REDIS_URL`;
   `SQS_AI_ANALYSIS_QUEUE_URL`, `SQS_NOTIFICATIONS_QUEUE_URL`,
-  `SQS_WORKFLOW_EVENTS_QUEUE_URL`; `S3_ATTACHMENTS_BUCKET`;
-  `S3_DELIVERY_PROOFS_BUCKET`. `RELIEF_SERVICE_URL`. `AUTH_SERVICE_URL`.
-  `INTERNAL_SERVICE_SECRET`. `S3_PUBLIC_ENDPOINT`. `CORS_ORIGIN`.
+  `SQS_WORKFLOW_EVENTS_QUEUE_URL`; `S3_BUCKET`. `RELIEF_SERVICE_URL`.
+  `AUTH_SERVICE_URL`. `INTERNAL_SERVICE_SECRET`. `S3_PUBLIC_ENDPOINT`.
+  `CORS_ORIGIN`.
 
 ## Admin / Audit
 - `PENDING_REQUEST_SLA_MINUTES`; `SQS_NOTIFICATIONS_QUEUE_URL`;
-  `S3_AUDIT_REPORTS_BUCKET`; `S3_NGO_DOCUMENTS_BUCKET`; `S3_PUBLIC_ENDPOINT`;
-  `S3_PRESIGN_EXPIRES_SEC`; `AUTH_SERVICE_URL`, `RELIEF_SERVICE_URL`;
-  `INTERNAL_SERVICE_SECRET`; `STEP_FUNCTIONS_RELIEF_ARN`;
-  `DDB_AUDIT_LOGS_TABLE`; `PORT`; `APP_ENV`.
+  `S3_BUCKET`; `S3_PUBLIC_ENDPOINT`; `S3_PRESIGN_EXPIRES_SEC`;
+  `AUTH_SERVICE_URL`, `RELIEF_SERVICE_URL`; `INTERNAL_SERVICE_SECRET`;
+  `STEP_FUNCTIONS_RELIEF_ARN`; `DDB_AUDIT_LOGS_TABLE`; `PORT`; `APP_ENV`.
 
 ## Notification
 `SQS_NOTIFICATIONS_QUEUE_URL`, `DDB_NOTIFICATIONS_TABLE`,

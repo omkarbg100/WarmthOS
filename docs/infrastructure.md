@@ -23,6 +23,10 @@ profile; AWS mode uses real Step Functions.
 
 ## 2. AWS Terraform baseline (`infra/terraform/`)
 
+> **Optional.** [`aws-setup.md`](./aws-setup.md) is the primary, AWS-Console-only
+> deployment runbook and does not require Terraform. This section documents the
+> equivalent infrastructure-as-code baseline for reference/automation only.
+
 **Modules:** `main.tf`, `dynamodb.tf`, `variables.tf`, `outputs.tf`,
 `README.md`. Terraform `~> 5.0`, `>= 1.6.0`. `project=warmthos`,
 `environment`, `aws_region`, `internal_service_secret`. `terraform init /
@@ -57,8 +61,9 @@ fmt / validate / plan -out tfplan / apply tfplan`.
   enabled** on all tables; TTL `expiresAt` on `warmthos-processed-events`;
   `force_destroy` on some S3 (not production-safe); KMS customer-managed
   keys remaining.
-- **S3** `warmthos-<env>-relief-attachments`, `-ngo-documents`,
-  `-delivery-proofs`, `-audit-reports`; private; **public access blocked**;
+- **S3** single bucket `warmthos-<env>-storage` with key prefixes
+  `relief-attachments/`, `ngo-documents/`, `delivery-proofs/`,
+  `audit-reports/`; private; **public access blocked**;
   SSE (AES256); versioning; CORS for the frontend origin; `force_destroy`
   baseline; S3 bucket-policy/KMS hardening remaining.
 - **SQS:** `warmthos-ai-analysis-queue` + `warmthos-ai-analysis-dlq`;
@@ -93,7 +98,7 @@ Cognito `COGNITO_ISSUER` `https://cognito-idp.<region>.amazonaws.com/
 | File | Service |
 |---|---|
 | `gateway.json` | rate limiting Redis (external); forward auth; X-Ray; read Cognito JWKS; no app data writes |
-| `auth.json` | DynamoDB `warmthos-users`, `warmthos-ngos`, `warmthos-volunteers`, `warmthos-processed-events`? verify; S3 `warmthos-ngo-documents` presign; Cognito sync; Secrets |
+| `auth.json` | DynamoDB `warmthos-users`, `warmthos-ngos`, `warmthos-volunteers`, `warmthos-processed-events`? verify; S3 `warmthos-storage` (`ngo-documents/` prefix) presign; Cognito sync; Secrets |
 | `relief-core.json` | DynamoDB relief + inventory + recommendations + assignments + history; S3 attachments + delivery proofs; SQS send; Location `SearchPlaceIndexForText`, `CalculateRoute`; `ConditionExpression`; X-Ray |
 | `ai-agent.json` | `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream` — currently `Resource: "*"`; read-only calls are service-level `x-internal-secret`, not IAM DynamoDB reads; X-Ray; optional `BEDROCK_GUARDRAIL_*`; **no consequential writes** |
 | `admin-audit.json` | DynamoDB audit + read relief/auth via service; S3 audit reports + NGO doc read; SQS send; Step Functions `SendTaskSuccess`, `SendTaskFailure`; Secrets; X-Ray |

@@ -14,7 +14,6 @@ export function loadConfig(overrides = {}) {
     appEnv,
     isLocal,
     nodeEnv: process.env.NODE_ENV || 'development',
-    logLevel: process.env.LOG_LEVEL || 'info',
     corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
     awsRegion: process.env.AWS_REGION || 'us-east-1',
     awsEndpoint: isLocal ? process.env.AWS_ENDPOINT_URL || '' : '',
@@ -42,8 +41,8 @@ export function loadConfig(overrides = {}) {
       assignments: process.env.DDB_ASSIGNMENTS_TABLE || 'warmthos-assignments',
     },
     buckets: {
-      attachments: process.env.S3_ATTACHMENTS_BUCKET || 'warmthos-relief-attachments',
-      deliveryProofs: process.env.S3_DELIVERY_PROOFS_BUCKET || 'warmthos-delivery-proofs',
+      attachments: process.env.S3_BUCKET || process.env.S3_ATTACHMENTS_BUCKET || 'warmthos-storage',
+      deliveryProofs: process.env.S3_BUCKET || process.env.S3_DELIVERY_PROOFS_BUCKET || 'warmthos-storage',
     },
     queues: {
       aiAnalysis: process.env.SQS_AI_ANALYSIS_QUEUE_URL || '',

@@ -96,7 +96,7 @@ AWS; local JWT in local mode.
   `VOLUNTEER`, `ADMIN`.
 - **NGO registration:** `registerNgo`, verification `PENDING` until admin
   approval; S3 presigned upload URLs for verification documents
-  (`warmthos-ngo-documents`, `ngo-documents/<ngoId>/...`, `documents[]`
+  (`warmthos-storage` → `ngo-documents/<ngoId>/...`, `documents[]`
   tracked); `createNgoUploadUrl` restricted to NGO owner.
 - **Volunteer:** `upsertVolunteer`, `setAvailability`
   (`AVAILABLE | BUSY | OFFLINE`).
@@ -168,7 +168,7 @@ Primary domain microservice.
 **Services:**
 
 - `requestService.js` — validate (Zod); create `SUBMITTED` request; S3
-  presigned photo uploads (`warmthos-relief-attachments`,
+  presigned photo uploads (`warmthos-storage` →
   `relief-attachments/<requestId>/<ts>-<name>`); `photos[]` records key +
   `fileName` + `uploadedAt` at presigned-URL creation (not after actual
   PUT);
@@ -214,7 +214,7 @@ Primary domain microservice.
   `fulfill` + `DELIVERY_COMPLETED`; `CANCELLED` → `CANCELLED` + inventory
   `release`. `PICKED_UP` changes assignment only. Volunteer restricted to own
   assignments (`volunteerId` / `vol_<userId>`). `ASSIGNMENT_CREATED`
-  notification. Proof uploads S3 `warmthos-delivery-proofs`, presigned PUT,
+  notification. Proof uploads S3 `warmthos-storage`, presigned PUT,
   key `delivery-proofs/<assignmentId>/<ts>-<name>`; `proofKeys` appended
   when proof URL is created. `checkExpiredAssignments` — unclaimed/stale escalation
   (`UNCLAIMED_ASSIGNMENT_MINUTES`, default 30); `checkExpired*` scheduled
@@ -291,7 +291,7 @@ GSIs `actorId-createdAt-index`, `entityId-createdAt-index` (provisioned;
 (`log`, no update/delete); `list(limit)`, `byActor`. `log` rejects
 duplicate `auditId`. Entries: `auditId=aud_…`, `createdAt`, `actorId`,
 `actorRole`, `action`, `entityType`, `entityId`, per-action `metadata` /
-extra fields, `correlationId`. S3 `warmthos-audit-reports` exports with
+extra fields, `correlationId`. S3 `warmthos-storage` exports with
 presigned download URLs; key prefix `audit-reports/<date>/`. JSON + CSV
 serialization in `adminService` (`toCsv`, `csvCell`); `exportReport`.
 
@@ -299,7 +299,7 @@ serialization in `adminService` (`toCsv`, `csvCell`); `exportReport`.
 
 - `pendingNgos`; `verifyNgo(ngoId, { status: VERIFIED|REJECTED, reason },
   actor)`; NGO verification document download presigned URLs
-  (`warmthos-ngo-documents`; key scoping to `ngo-documents/<ngoId>/`); audit
+  (`warmthos-storage`; key scoping to `ngo-documents/<ngoId>/`); audit
   `NGO_VERIFICATION`; notification `NGO_VERIFICATION`;
   `NGO_DOCUMENT_VIEW` audit on document downloads.
 - `pendingRecommendations` (requests `PENDING_APPROVAL`, scope NGO/Admin);

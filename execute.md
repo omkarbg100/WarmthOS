@@ -91,7 +91,7 @@ Build the project foundation, environment contracts, and local AWS emulation so 
   - Write `docker-compose.yml` running **LocalStack** (DynamoDB, S3, SQS, SNS, Step Functions, EventBridge, Secrets Manager), **Redis**, all **6 independent backend microservices**, and **frontend**.
   - Write `infra/localstack/init-aws.sh` to create:
     - DynamoDB tables + GSIs (`warmthos-users`, `warmthos-ngos`, `warmthos-volunteers`, `warmthos-relief-requests`, `warmthos-inventory`, `warmthos-inventory-history`, `warmthos-recommendations`, `warmthos-assignments`, `warmthos-audit-logs`, `warmthos-notifications`, `warmthos-processed-events`).
-    - S3 buckets (`warmthos-relief-attachments`, `warmthos-ngo-documents`, `warmthos-delivery-proofs`, `warmthos-audit-reports`).
+    - S3 bucket (`warmthos-storage`, one bucket with `relief-attachments/`, `ngo-documents/`, `delivery-proofs/`, `audit-reports/` prefixes).
     - SQS queues + Dead-Letter Queues (`maxReceiveCount=3`): `warmthos-ai-analysis-queue` (+ DLQ), `warmthos-notifications-queue` (+ DLQ), `warmthos-workflow-events-queue` (+ DLQ).
     - SNS topic (`warmthos-alerts`).
 

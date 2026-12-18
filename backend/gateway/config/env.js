@@ -11,13 +11,9 @@ export function loadConfig(overrides = {}) {
   return {
     port: Number(process.env.PORT || process.env.GATEWAY_PORT || 3000),
     nodeEnv: process.env.NODE_ENV || 'development',
-    appEnv,
-    isLocal,
     authMode: isLocal ? 'local' : 'aws',
-    awsEndpoint: isLocal ? process.env.AWS_ENDPOINT_URL || '' : '',
     jwtSecret: process.env.JWT_SECRET || '<local-jwt-secret>',
     cognitoIssuer: process.env.COGNITO_ISSUER || '',
-    cognitoClientId: process.env.COGNITO_CLIENT_ID || '',
     internalServiceSecret:
       process.env.INTERNAL_SERVICE_SECRET || '<local-internal-secret>',
     corsOrigin: process.env.CORS_ORIGIN || process.env.FRONTEND_URL || 'http://localhost:5173',

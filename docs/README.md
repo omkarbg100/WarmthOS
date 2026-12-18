@@ -25,7 +25,7 @@ source file lives at [`../WarmthOS_AWS_Architecture (2).drawio`](../WarmthOS_AWS
 | [local-development.md](./local-development.md) | Run locally, Docker Compose, non-Docker, testing, E2E, troubleshooting |
 | [configuration.md](./configuration.md) | Environment variables reference, local vs AWS modes, secrets |
 | [infrastructure.md](./infrastructure.md) | LocalStack bootstrap, Terraform, IAM, monitoring, secrets templates, CI/CD |
-| [aws-setup.md](./aws-setup.md) | **Step-by-step AWS deployment runbook** — which AWS service, its config, and what to do for each step |
+| [aws-setup.md](./aws-setup.md) | **AWS Console-only, from-zero deployment runbook** (no Terraform) — click-by-click for each AWS service |
 | [testing.md](./testing.md) | Unit tests, E2E scripts, what is verified, known checks, how to run |
 | [remaining-work.md](./remaining-work.md) | What is implemented, what is remaining, gaps, bugs fixed, roadmap |
 

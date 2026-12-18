@@ -40,19 +40,15 @@ create_queue_with_dlq "warmthos-workflow-events-queue" "warmthos-workflow-events
 aws_cmd sns create-topic --name "warmthos-alerts" >/dev/null
 echo "Created SNS topic warmthos-alerts"
 
-# ── 3. S3 Buckets + CORS for browser presigned uploads ────────────────────────
+# ── 3. S3 Bucket + CORS for browser presigned uploads ─────────────────────────
+# One bucket; object types are isolated by prefix:
+#   relief-attachments/  ngo-documents/  delivery-proofs/  audit-reports/
 CORS_CONFIG='{"CORSRules":[{"AllowedOrigins":["*"],"AllowedMethods":["GET","PUT","POST","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000}]}'
 
-for bucket in \
-  "warmthos-relief-attachments" \
-  "warmthos-ngo-documents" \
-  "warmthos-delivery-proofs" \
-  "warmthos-audit-reports"
-do
-  aws_cmd s3 mb "s3://$bucket" >/dev/null 2>&1 || true
-  aws_cmd s3api put-bucket-cors --bucket "$bucket" --cors-configuration "$CORS_CONFIG" >/dev/null || true
-  echo "Configured S3 bucket $bucket"
-done
+S3_BUCKET="warmthos-storage"
+aws_cmd s3 mb "s3://$S3_BUCKET" >/dev/null 2>&1 || true
+aws_cmd s3api put-bucket-cors --bucket "$S3_BUCKET" --cors-configuration "$CORS_CONFIG" >/dev/null || true
+echo "Configured S3 bucket $S3_BUCKET"
 
 # ── 4. Secrets Manager placeholder ────────────────────────────────────────────
 aws_cmd secretsmanager create-secret \

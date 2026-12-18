@@ -131,8 +131,8 @@ Notification)
 - `GET /api/relief/requests/:id` — role-scoped detail incl.
   `aiRecommendation`, `priorityScore`, `status`, `assignmentId`, events
 - `POST /api/relief/requests/:id/upload-url` `{ fileName, contentType }`
-  → presigned S3 `PUT` (`warmthos-relief-attachments`, `S3_PUBLIC_ENDPOINT`,
-  `S3_PRESIGN_EXPIRES_SEC`); request `photos` updated
+  → presigned S3 `PUT` (`warmthos-storage`, prefix `relief-attachments/`,
+  `S3_PUBLIC_ENDPOINT`, `S3_PRESIGN_EXPIRES_SEC`); request `photos` updated
 
 ### Inventory (categories `BLANKETS|CLOTHES|FOOD|MEDICINES|SHELTER`;
 stock per `ngoId` + `category`; `availableQuantity`, `reservedQuantity`,
@@ -165,7 +165,7 @@ stock per `ngoId` + `category`; `availableQuantity`, `reservedQuantity`,
   `400 INVALID_TRANSITION`; `403` if volunteer not owner. `DELIVERED`
   fulfills reserved inventory + request `DELIVERED` + notifications.
 - `POST /api/relief/assignments/:id/proof-url` `{ fileName, contentType }`
-  → presigned S3 `PUT` (`warmthos-delivery-proofs`); `proofKeys`
+  → presigned S3 `PUT` (`warmthos-storage`, prefix `delivery-proofs/`); `proofKeys`
 
 Assignment statuses `ASSIGNED | PICKED_UP | IN_TRANSIT | DELIVERED |
 CANCELLED`. Request statuses `SUBMITTED | PENDING_APPROVAL | ASSIGNED |
@@ -262,7 +262,7 @@ matching; `PENDING_APPROVAL` set after AI.)
   isn't exposed on this route; GSI `entityId-createdAt-index` is
   provisioned but unused.
 - `POST /api/admin/reports/export` → generate + store JSON + CSV to S3
-  (`warmthos-audit-reports`, `audit-reports/<date>/audit-<id>.json` /
+  (`warmthos-storage`, `audit-reports/<date>/audit-<id>.json` /
   `.csv`); response `{ key, jsonKey, csvKey, bucket, downloadUrl,
   downloads: { json, csv }, count }`; `downloadUrl` = presigned JSON;
   `downloads.json` / `downloads.csv` presigned; audit `AUDIT_EXPORT`.

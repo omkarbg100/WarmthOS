@@ -18,7 +18,7 @@ export function loadConfig(overrides = {}) {
   const isLocal = appEnv !== 'aws';
   return {
     serviceName: 'notification', port: Number(process.env.PORT || process.env.NOTIFICATION_PORT || 3005),
-    appEnv, isLocal, nodeEnv: process.env.NODE_ENV || 'development', logLevel: process.env.LOG_LEVEL || 'info',
+    appEnv, nodeEnv: process.env.NODE_ENV || 'development',
     corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
     awsRegion: process.env.AWS_REGION || 'us-east-1',
     awsEndpoint: isLocal ? process.env.AWS_ENDPOINT_URL || '' : '',

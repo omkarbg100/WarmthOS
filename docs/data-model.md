@@ -141,14 +141,16 @@ categories `BLANKETS`, `CLOTHES`, `FOOD`, `MEDICINES`, `SHELTER`. Urgency
 `ADMIN`. NGO `PENDING`, `VERIFIED`, `REJECTED`. Assignment `ASSIGNED`,
 `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`, `CANCELLED`.
 
-## 3. S3 buckets
+## 3. S3 bucket
 
-| Bucket (env) | Contents |
+One private bucket `warmthos-storage` (`S3_BUCKET`); object types are isolated by key prefix:
+
+| Prefix | Contents |
 |---|---|
-| `warmthos-relief-attachments` (`S3_ATTACHMENTS_BUCKET`) | Citizen request photos; presigned PUT; key `relief-attachments/<requestId>/<ts>-<name>`; `photos[] { key, fileName, uploadedAt }` records key at presigned-URL creation; CORS |
-| `warmthos-ngo-documents` (`S3_NGO_DOCUMENTS_BUCKET`) | NGO verification documents; presigned PUT; `ngo-documents/<ngoId>/<ts>-<name>`; admin presigned GET scoped to `ngo-documents/<ngoId>/` |
-| `warmthos-delivery-proofs` (`S3_DELIVERY_PROOFS_BUCKET`) | Delivery proof photos; presigned PUT; key `delivery-proofs/<assignmentId>/<ts>-<name>`; `proofKeys[]` appended when proof URL is created |
-| `warmthos-audit-reports` (`S3_AUDIT_REPORTS_BUCKET`) | Audit exports; `audit-reports/<date>/audit-<id>.json` / `.csv`; presigned GET; immutable logs in DynamoDB, exports reproducible |
+| `relief-attachments/` | Citizen request photos; presigned PUT; key `relief-attachments/<requestId>/<ts>-<name>`; `photos[] { key, fileName, uploadedAt }` records key at presigned-URL creation; CORS |
+| `ngo-documents/` | NGO verification documents; presigned PUT; `ngo-documents/<ngoId>/<ts>-<name>`; admin presigned GET scoped to `ngo-documents/<ngoId>/` |
+| `delivery-proofs/` | Delivery proof photos; presigned PUT; key `delivery-proofs/<assignmentId>/<ts>-<name>`; `proofKeys[]` appended when proof URL is created |
+| `audit-reports/` | Audit exports; `audit-reports/<date>/audit-<id>.json` / `.csv`; presigned GET; immutable logs in DynamoDB, exports reproducible |
 
 - **Presigned URLs** `S3_PRESIGN_EXPIRES_SEC` / `PRESIGN_EXPIRES_SEC`
   (default 900); `S3_PUBLIC_ENDPOINT` for local URL rewriting

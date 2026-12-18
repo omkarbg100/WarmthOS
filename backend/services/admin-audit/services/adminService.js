@@ -53,9 +53,9 @@ export function createAdminService({ config, auditRepo, publicS3, s3, sqs, sfn, 
     async ngoDocumentDownloadUrl(ngoId, key, actor = {}) {
       const prefix = `ngo-documents/${ngoId}/`;
       if (!key || !String(key).startsWith(prefix)) throw httpError(400, 'INVALID_DOCUMENT_KEY', 'Document key is not scoped to this NGO');
-      const downloadUrl = await getSignedUrl(publicS3, new GetObjectCommand({ Bucket: config.buckets.ngoDocuments || 'warmthos-ngo-documents', Key: key }), { expiresIn: config.presignExpiresSec });
+      const downloadUrl = await getSignedUrl(publicS3, new GetObjectCommand({ Bucket: config.buckets.ngoDocuments || 'warmthos-storage', Key: key }), { expiresIn: config.presignExpiresSec });
       await auditRepo.log({ actorId: actor.userId || 'system', actorRole: actor.role || 'ADMIN', action: 'NGO_DOCUMENT_VIEW', entityType: 'NGO', entityId: ngoId, key }).catch(()=>{});
-      return { downloadUrl, key, bucket: config.buckets.ngoDocuments || 'warmthos-ngo-documents' };
+      return { downloadUrl, key, bucket: config.buckets.ngoDocuments || 'warmthos-storage' };
     },
     async verifyNgo(ngoId, input, actor) {
       const existing = await call(config.services.auth, `/internal/auth/ngos/${encodeURIComponent(ngoId)}`, { method:'GET' }).catch(()=>({ngo:{}}));

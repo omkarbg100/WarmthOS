@@ -170,32 +170,23 @@ resource "aws_location_route_calculator" "routes" {
   data_source = "Esri"
 }
 
-resource "aws_s3_bucket" "attachments" { bucket = "${var.project}-${var.environment}-relief-attachments" force_destroy = true }
-resource "aws_s3_bucket" "ngo_docs"     { bucket = "${var.project}-${var.environment}-ngo-documents" force_destroy = true }
-resource "aws_s3_bucket" "proofs"       { bucket = "${var.project}-${var.environment}-delivery-proofs" force_destroy = true }
-resource "aws_s3_bucket" "reports"      { bucket = "${var.project}-${var.environment}-audit-reports" force_destroy = true }
-
-locals {
-  buckets = {
-    attachments = aws_s3_bucket.attachments.id
-    ngo_docs    = aws_s3_bucket.ngo_docs.id
-    proofs      = aws_s3_bucket.proofs.id
-    reports     = aws_s3_bucket.reports.id
-  }
+# Single S3 bucket. Object types are isolated by key prefix, matching the app:
+#   relief-attachments/  ngo-documents/  delivery-proofs/  audit-reports/
+resource "aws_s3_bucket" "storage" {
+  bucket        = "${var.project}-${var.environment}-storage"
+  force_destroy = true
 }
 
-resource "aws_s3_bucket_public_access_block" "this" {
-  for_each                = local.buckets
-  bucket                  = each.value
+resource "aws_s3_bucket_public_access_block" "storage" {
+  bucket                  = aws_s3_bucket.storage.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
 }
 
-resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
-  for_each = local.buckets
-  bucket   = each.value
+resource "aws_s3_bucket_server_side_encryption_configuration" "storage" {
+  bucket = aws_s3_bucket.storage.id
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
@@ -204,15 +195,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   }
 }
 
-resource "aws_s3_bucket_versioning" "this" {
-  for_each = local.buckets
-  bucket   = each.value
+resource "aws_s3_bucket_versioning" "storage" {
+  bucket = aws_s3_bucket.storage.id
   versioning_configuration { status = "Enabled" }
 }
 
-resource "aws_s3_bucket_cors_configuration" "this" {
-  for_each = local.buckets
-  bucket   = each.value
+resource "aws_s3_bucket_cors_configuration" "storage" {
+  bucket = aws_s3_bucket.storage.id
   cors_rule {
     allowed_methods = ["GET", "PUT", "POST", "HEAD"]
     allowed_origins = ["*"]
@@ -290,10 +279,7 @@ resource "aws_ecs_task_definition" "svc" {
       {name="DDB_AUDIT_LOGS_TABLE", value=aws_dynamodb_table.audit_logs.name},
       {name="DDB_NOTIFICATIONS_TABLE", value=aws_dynamodb_table.notifications.name},
       {name="DDB_PROCESSED_EVENTS_TABLE", value=aws_dynamodb_table.processed_events.name},
-      {name="S3_ATTACHMENTS_BUCKET", value=aws_s3_bucket.attachments.bucket},
-      {name="S3_NGO_DOCUMENTS_BUCKET", value=aws_s3_bucket.ngo_docs.bucket},
-      {name="S3_DELIVERY_PROOFS_BUCKET", value=aws_s3_bucket.proofs.bucket},
-      {name="S3_AUDIT_REPORTS_BUCKET", value=aws_s3_bucket.reports.bucket},
+      {name="S3_BUCKET", value=aws_s3_bucket.storage.bucket},
       {name="SQS_AI_ANALYSIS_QUEUE_URL", value=aws_sqs_queue.ai.url},
       {name="SQS_NOTIFICATIONS_QUEUE_URL", value=aws_sqs_queue.notif.url},
       {name="SQS_WORKFLOW_EVENTS_QUEUE_URL", value=aws_sqs_queue.workflow.url},
