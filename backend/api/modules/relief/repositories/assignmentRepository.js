@@ -1,4 +1,4 @@
-import { GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 export function createAssignmentRepository({ config, ddb }) {
   const table = config.tables.assignments;
@@ -38,19 +38,6 @@ export function createAssignmentRepository({ config, ddb }) {
         }),
       );
       return Attributes;
-    },
-
-    async scanAll() {
-      const items = [];
-      let ExclusiveStartKey;
-      do {
-        const { Items, LastEvaluatedKey } = await ddb.send(
-          new ScanCommand({ TableName: table, ExclusiveStartKey }),
-        );
-        items.push(...(Items || []));
-        ExclusiveStartKey = LastEvaluatedKey;
-      } while (ExclusiveStartKey);
-      return items;
     },
 
     async queryByVolunteer(volunteerId) {

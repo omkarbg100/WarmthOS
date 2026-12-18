@@ -67,7 +67,6 @@ export function loadConfig(overrides = {}) {
     lowInventoryAlertWindowMinutes: num(process.env.LOW_INVENTORY_ALERT_WINDOW_MINUTES, 360),
     unclaimedAssignmentMinutes: num(process.env.UNCLAIMED_ASSIGNMENT_MINUTES, 30),
     liveBoardStaleMinutes: num(process.env.LIVE_BOARD_STALE_MINUTES, 15),
-    autoDispatchNgoRadiusKm: num(process.env.AUTO_DISPATCH_NGO_RADIUS_KM, 100),
     expiredAssignmentAlertWindowMinutes: num(process.env.EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES, 60),
     pendingRequestSlaMinutes: num(process.env.PENDING_REQUEST_SLA_MINUTES, 15),
     pendingRequestSlaAlertWindowMinutes: num(process.env.PENDING_REQUEST_SLA_ALERT_WINDOW_MINUTES, 60),

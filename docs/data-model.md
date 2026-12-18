@@ -1,12 +1,6 @@
 # Data Model
 
-> **Current runtime note:** LocalStack and Terraform provision DynamoDB, S3,
-> and Secrets Manager only; the SQS topology below is historical. The deployed
-> AWS environment (`ap-south-1`) holds the seeded demo dataset: 12 verified
-> NGOs, 19 volunteer profiles, 39 inventory rows, 7 relief requests, and 4
-> user rows with the documented demo accounts (counts can change with use).
-> The demo seed is `infra/scripts/seed-aws-demo-data.sh`; live environment
-> details are in [aws-setup.md](./aws-setup.md).
+> Current runtime note: LocalStack and Terraform provision DynamoDB, S3, and Secrets Manager only; the SQS topology below is historical.
 
 ## 1. DynamoDB tables (`warmthos-*`; local `infra/localstack/init-aws.sh`;
 AWS `infra/terraform/dynamodb.tf`; env `DDB_*` / `DDB_*_TABLE` overrides)
@@ -37,12 +31,7 @@ AWS `infra/terraform/dynamodb.tf`; env `DDB_*` / `DDB_*_TABLE` overrides)
   HASH `region` RANGE `availability`.
 - Fields: `volunteerId`, `userId`, `name`, `region`, `latitude`, `longitude`,
   `skills[]`, `vehicle`, `availability` `AVAILABLE|BUSY|OFFLINE`,
-  `reservedForRequestId`, `reservationId`, `reservedAt`, `createdAt`,
-  `updatedAt`.
-- `reserveForRequest(volunteerId, requestId, reservationId)` conditionally sets
-  the three reservation fields only when `availability=AVAILABLE` and
-  `reservedForRequestId` is absent; `releaseReservation(volunteerId,
-  reservationId)` removes them only when `reservationId` matches.
+  `createdAt`, `updatedAt`.
 - `listByRegionAvailability(region, availability)` queries GSI with
   `ExpressionAttributeNames` `#region`, `#availability` (DynamoDB reserved
   keyword `region`; `availability` aliased too).
@@ -103,13 +92,11 @@ approvedBy, approvedNgoId, approvedVolunteerId, approvedAt }`.
   `status` RANGE `createdAt`. (Regional/NGO listing filters in memory.)
 - Fields: `assignmentId`, `requestId`, `ngoId`, `volunteerId`,
   `volunteerName`, `category`, `quantity`, `pickup {name,latitude,longitude}`,
-  `dropoff {name,latitude,longitude}`, `distanceKm`, `status`,
-  `volunteerReservationId`, `proofKeys[]`,
+  `dropoff {name,latitude,longitude}`, `distanceKm`, `status`, `proofKeys[]`,
   `events[] { status, at }`, `createdAt`, `updatedAt`, `deliveredAt`,
   `escalatedAt`, `expiredAt`, etc.
 - **Assignment status:** `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`;
-  `CANCELLED` from any active; `DELIVERED` / `CANCELLED` terminal. Both terminal
-  transitions release `volunteerReservationId` from the volunteer profile.
+  `CANCELLED` from any active; `DELIVERED` / `CANCELLED` terminal.
 - **Stock lifecycle:** reserve at approval or open-for-claim; `CANCELLED` →
   `release`; `DELIVERED` → `fulfill`; withdraw from `OPEN_FOR_CLAIM` →
   `release`, restoring the open bundle if release fails. `availableQuantity`
@@ -128,10 +115,8 @@ approvedBy, approvedNgoId, approvedVolunteerId, approvedAt }`.
 - Fields: `auditId`, `createdAt`, `actorId`, `actorRole`, `action`,
   `entityType`, `entityId`, per-action extras, `correlationId`.
 - Actions emitted incl. `NGO_VERIFICATION`, `NGO_DOCUMENT_VIEW`,
-  `REQUEST_APPROVED`, `REQUEST_AUTO_ASSIGNED`, `REQUEST_AUTO_ASSIGN_FAILED`,
-  `REQUEST_REJECTED`, `REQUEST_OPENED_FOR_CLAIM`, `REQUEST_OPEN_CLAIM_WITHDRAWN`,
-  `REQUEST_CLAIMED`, `AUDIT_EXPORT`, `PENDING_REQUEST_SLA_CHECK`,
-  `PENDING_REQUEST_SLA`; exports JSON + CSV.
+  `REQUEST_APPROVED`, `REQUEST_REJECTED`, `AUDIT_EXPORT`,
+  `PENDING_REQUEST_SLA_CHECK`, `PENDING_REQUEST_SLA`; exports JSON + CSV.
 - GSI `region-status-index` provisioned; matching uses it per docs;
   `entityId-createdAt-index` provisioned but no repo query yet.
 

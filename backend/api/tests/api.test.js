@@ -104,64 +104,6 @@ test('unified API health, register, JWT identity, header stripping, and internal
   }
 });
 
-test('admin system health requires admin and reports a failed configured AI probe as unreachable', async () => {
-  const config = {
-    ...testConfig(),
-    serviceName: 'warmthos-api',
-    appEnv: 'local',
-    aiServiceUrl: 'http://ai-down.invalid',
-    tables: { users: 'warmthos-users-table' },
-    buckets: { ngoDocuments: 'warmthos-storage-bucket' },
-  };
-  const authService = { async listNgos() { return []; } };
-  const reliefServices = { requestService: {}, inventoryService: {} };
-  const notificationService = { async list() { return []; } };
-  const adminService = { async overview() { return {}; } };
-  const { app } = createApp({ config, authService, reliefServices, notificationService, adminService });
-  const { server, url } = await listen(app);
-  const originalFetch = globalThis.fetch;
-  let healthUrl = null;
-
-  try {
-    globalThis.fetch = (input, init) => {
-      if (healthUrl && String(input).startsWith(healthUrl)) return originalFetch(input, init);
-      return Promise.reject(new TypeError('fetch failed'));
-    };
-    healthUrl = url;
-
-    const anonymous = await fetch(`${url}/api/admin/system/health`);
-    assert.equal(anonymous.status, 401);
-
-    const ngo = await fetch(`${url}/api/admin/system/health`, {
-      headers: await authHeaders({ userId: 'usr_ngo', role: 'NGO' }, config),
-    });
-    assert.equal(ngo.status, 403);
-
-    const admin = await fetch(`${url}/api/admin/system/health`, {
-      headers: await authHeaders({ userId: 'usr_admin', role: 'ADMIN' }, config),
-    });
-    assert.equal(admin.status, 200);
-    const body = await admin.json();
-    assert.equal(body.api.status, 'UP');
-    assert.equal(body.api.authMode, 'local');
-    assert.equal(body.services.auth, 'in-process');
-    assert.deepEqual(body.tables, ['users']);
-    assert.deepEqual(body.buckets, ['ngoDocuments']);
-    assert.equal(body.ai.configured, true);
-    assert.equal(body.ai.reachable, false);
-    assert.equal(body.ai.status, 'unreachable');
-    assert.equal(body.ai.error, 'fetch failed');
-    const serialized = JSON.stringify(body);
-    assert.equal(serialized.includes('test-jwt'), false);
-    assert.equal(serialized.includes('test-internal'), false);
-    assert.equal(serialized.includes('warmthos-users-table'), false);
-    assert.equal(serialized.includes('warmthos-storage-bucket'), false);
-  } finally {
-    globalThis.fetch = originalFetch;
-    server.close();
-  }
-});
-
 test('unified API rate limits /api requests in memory', async () => {
   const config = { ...testConfig(), rateLimitWindowMs: 60000, rateLimitMax: 2 };
   const { app } = createApp({ config });

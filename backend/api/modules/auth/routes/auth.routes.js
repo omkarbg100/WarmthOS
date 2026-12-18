@@ -4,8 +4,6 @@ import {
   loginSchema,
   updateProfileSchema,
   ngoRegistrationSchema,
-  ngoUpdateSchema,
-  ngoTeamMemberSchema,
   uploadUrlSchema,
   volunteerProfileSchema,
   availabilitySchema,
@@ -13,7 +11,7 @@ import {
   verifyNgoSchema,
   formatZodError,
 } from '../validators/authValidator.js';
-import { asyncHandler, identity, requireUser, requireRole, internalOnly } from '../lib/http.js';
+import { asyncHandler, identity, requireUser, internalOnly } from '../lib/http.js';
 
 function parse(schema, data) {
   const result = schema.safeParse(data);
@@ -30,24 +28,7 @@ export function createAuthRoutes({ config, service }) {
   const router = express.Router();
   const internal = internalOnly(config);
 
-  // ── Protected ────────────────────────────────────────────────────────────
-  router.get(
-    '/api/public/shelters',
-    asyncHandler(async (_req, res) => {
-      res.json({ shelters: await service.listPublicShelters() });
-    }),
-  );
-
-  router.get(
-    '/api/auth/volunteers',
-    identity,
-    requireUser,
-    requireRole('NGO', 'ADMIN'),
-    asyncHandler(async (req, res) => {
-      res.json({ volunteers: await service.listVolunteers({ region: req.query.region, availability: req.query.availability }) });
-    }),
-  );
-
+  // ── Public ────────────────────────────────────────────────────────────────
   router.post(
     '/api/auth/register',
     asyncHandler(async (req, res) => {
@@ -119,7 +100,6 @@ export function createAuthRoutes({ config, service }) {
     '/api/auth/ngos',
     identity,
     requireUser,
-    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
       const input = parse(ngoRegistrationSchema, req.body);
       res.status(201).json(await service.registerNgo(req.user.userId, input));
@@ -130,7 +110,6 @@ export function createAuthRoutes({ config, service }) {
     '/api/auth/ngos',
     identity,
     requireUser,
-    requireRole('ADMIN'),
     asyncHandler(async (req, res) => {
       res.json({ ngos: await service.listNgos(req.query.status) });
     }),
@@ -140,61 +119,8 @@ export function createAuthRoutes({ config, service }) {
     '/api/auth/ngos/:ngoId',
     identity,
     requireUser,
-    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
-      res.json({ ngo: await service.getNgoForUser(req.user, req.params.ngoId) });
-    }),
-  );
-
-  router.patch(
-    '/api/auth/ngos/:ngoId',
-    identity,
-    requireUser,
-    requireRole('NGO', 'ADMIN'),
-    asyncHandler(async (req, res) => {
-      const patch = parse(ngoUpdateSchema, req.body);
-      res.json({ ngo: await service.updateNgo(req.user, req.params.ngoId, patch) });
-    }),
-  );
-
-  router.get(
-    '/api/auth/ngos/:ngoId/team',
-    identity,
-    requireUser,
-    requireRole('NGO', 'ADMIN'),
-    asyncHandler(async (req, res) => {
-      res.json({ members: await service.listNgoTeam(req.user, req.params.ngoId) });
-    }),
-  );
-
-  router.post(
-    '/api/auth/ngos/:ngoId/team',
-    identity,
-    requireUser,
-    requireRole('NGO', 'ADMIN'),
-    asyncHandler(async (req, res) => {
-      const { email } = parse(ngoTeamMemberSchema, req.body);
-      res.status(201).json({ member: await service.addNgoTeamMember(req.user, req.params.ngoId, email) });
-    }),
-  );
-
-  router.delete(
-    '/api/auth/ngos/:ngoId/team/:userId',
-    identity,
-    requireUser,
-    requireRole('NGO', 'ADMIN'),
-    asyncHandler(async (req, res) => {
-      res.json({ member: await service.removeNgoTeamMember(req.user, req.params.ngoId, req.params.userId) });
-    }),
-  );
-
-  router.get(
-    '/api/auth/volunteers/me',
-    identity,
-    requireUser,
-    requireRole('VOLUNTEER'),
-    asyncHandler(async (req, res) => {
-      res.json({ volunteer: await service.getVolunteerProfile(req.user.userId) });
+      res.json({ ngo: await service.getNgo(req.params.ngoId) });
     }),
   );
 
@@ -202,7 +128,6 @@ export function createAuthRoutes({ config, service }) {
     '/api/auth/ngos/:ngoId/documents/upload-url',
     identity,
     requireUser,
-    requireRole('NGO', 'ADMIN'),
     asyncHandler(async (req, res) => {
       const input = parse(uploadUrlSchema, req.body);
       res.json(await service.createNgoUploadUrl(req.user.userId, req.params.ngoId, input));
@@ -213,7 +138,6 @@ export function createAuthRoutes({ config, service }) {
     '/api/auth/volunteers/profile',
     identity,
     requireUser,
-    requireRole('VOLUNTEER'),
     asyncHandler(async (req, res) => {
       const input = parse(volunteerProfileSchema, req.body);
       res.status(201).json({ volunteer: await service.upsertVolunteer(req.user.userId, input) });
@@ -224,7 +148,6 @@ export function createAuthRoutes({ config, service }) {
     '/api/auth/volunteers/availability',
     identity,
     requireUser,
-    requireRole('VOLUNTEER'),
     asyncHandler(async (req, res) => {
       const { availability } = parse(availabilitySchema, req.body);
       res.json({ volunteer: await service.setAvailability(req.user.userId, availability) });

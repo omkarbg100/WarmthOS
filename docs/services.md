@@ -1,18 +1,11 @@
 # Backend Microservices
 
-> **Current runtime note:** the active backend is the unified `backend/api`
-> (auth, relief, admin/audit, notifications) plus the separate
-> `backend/ai-agent`. The deployed AWS environment runs `warmthos-api` and
-> `warmthos-ai-agent` as ECS Fargate services behind an ALB, with CloudFront +
-> AWS WAF in front of the S3 SPA and `/api/*`; see
-> [architecture.md](./architecture.md) and [aws-setup.md](./aws-setup.md).
-> The six independently deployable services + workflow runner described below
-> are historical and retired.
+> Current runtime note: the active backend is `backend/api` (auth, relief, admin/audit, notifications) plus the separate `backend/ai-agent`. The service breakdown below is historical.
 
-The historical design proposed six independently deployable backend services
-plus one workflow runner (local poller or AWS SQS→Step Functions bridge).
-Each service had its own `package.json`, `Dockerfile`, tests, configuration
-loading, and repositories; the frontend talked only to the **Gateway**.
+Six independently deployable backend services + one workflow runner (local poller or AWS SQS→Step Functions bridge).
+No shared backend code layer; each service has its own `package.json`,
+`Dockerfile`, tests, configuration loading, and repositories. Frontend talks
+only to the **Gateway**.
 
 Common conventions:
 
@@ -96,9 +89,7 @@ AWS; local JWT in local mode.
   `ExpressionAttributeNames` for reserved keywords; key condition
   `#region = :r AND #availability = :a`. Volunteer ids are `vol_<userId>`.
   Fields: `volunteerId`, `userId`, `name`, `region`, `latitude`, `longitude`,
-  `skills`, `vehicle`, `availability`, `reservedForRequestId`, `reservationId`,
-  `reservedAt`, `createdAt`, `updatedAt`. `reserveForRequest` / `releaseReservation`
-  apply conditional updates using the reservation token.
+  `skills`, `vehicle`, `availability`, `createdAt`, `updatedAt`.
 
 **Services:** `services/authService.js`:
 
@@ -176,8 +167,7 @@ Primary domain microservice.
   NGO, region, status, citizen; `list`, `queryByStatus`, `checkExpired*`.
   Assignment fields: `assignmentId`, `requestId`, `ngoId`, `volunteerId`,
   `volunteerName`, `category`, `quantity`, `pickup`, `dropoff`, `distanceKm`,
-  `status`, `volunteerReservationId`, `proofKeys`, `events`, `createdAt`,
-  `updatedAt`, `deliveredAt`.
+  `status`, `proofKeys`, `events`, `createdAt`, `updatedAt`, `deliveredAt`.
 
 **Services:**
 
@@ -214,30 +204,19 @@ Primary domain microservice.
   1. request exists + state `SUBMITTED | AI_ANALYZED | PENDING_APPROVAL`
   2. re-run matching validation; `422 VALIDATION_FAILED` + `err.details`
   3. atomic `inventoryService.reserve`; `409 INSUFFICIENT_STOCK`
-  4. atomically reserve the volunteer (`volunteers.reserveForRequest`) with a
-     `rsv_<uuid>` token; `409 VOLUNTEER_ALREADY_ASSIGNED`
-  5. create assignment (pickup from NGO; dropoff from request; `distanceKm`;
-     `ASSIGNED`; `volunteerReservationId`; `events`); request `ASSIGNED`;
-     on assignment failure release both volunteer reservation and stock
-  6. recommendation status `ACCEPTED`; `aiRecommendation.approved*`
-  7. `REQUEST_APPROVED` notification + workflow event; audit upstream
+  4. create assignment (pickup from NGO; dropoff from request; `distanceKm`;
+     `ASSIGNED`; `events`); request `ASSIGNED`
+  5. recommendation status `ACCEPTED`; `aiRecommendation.approved*`
+  6. `REQUEST_APPROVED` notification + workflow event; audit upstream
   - `reject({requestId, reason, actorId})` — request `REJECTED` +
     `rejectionReason`, `REQUEST_REJECTED`, audit.
-- `autoDispatchService.js` — `autoAssign({ requestId, ngoId?, actorId })`;
-  Admin path selects nearest stocked/verified NGO within
-  `AUTO_DISPATCH_NGO_RADIUS_KM` + coverage and ranks available volunteers to
-  pickup (drop-off tie-break); NGO path validates and keeps `ngoId`. Retries
-  candidates on volunteer reservation conflicts (stock released per failed
-  attempt); leaves request pending if none. Exposes `findNearestNgo` and
-  `findVolunteerCandidates`.
 - `assignmentService.js` — `create`, `updateStatus`, `list`, `getById`,
   `checkExpiredAssignments`, `proofUrl`. **Lifecycle transitions:**
   `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`; `CANCELLED` from any
   active state; `DELIVERED` / `CANCELLED` terminal. Request sync:
   `IN_TRANSIT` → `IN_TRANSIT`; `DELIVERED` → `DELIVERED` + inventory
   `fulfill` + `DELIVERY_COMPLETED`; `CANCELLED` → `CANCELLED` + inventory
-  `release`; `DELIVERED` / `CANCELLED` also release the stored volunteer
-  reservation. `PICKED_UP` changes assignment only. Volunteer restricted to own
+  `release`. `PICKED_UP` changes assignment only. Volunteer restricted to own
   assignments (`volunteerId` / `vol_<userId>`). `ASSIGNMENT_CREATED`
   notification. Proof uploads S3 `warmthos-storage`, presigned PUT,
   key `delivery-proofs/<assignmentId>/<ts>-<name>`; `proofKeys` appended
@@ -328,12 +307,9 @@ serialization in `adminService` (`toCsv`, `csvCell`); `exportReport`.
   `NGO_VERIFICATION`; notification `NGO_VERIFICATION`;
   `NGO_DOCUMENT_VIEW` audit on document downloads.
 - `pendingRecommendations` (requests `PENDING_APPROVAL`, scope NGO/Admin);
-  `approve` / `reject` / `autoAssign`. **Approve flow:** re-validate, reserve
-  stock + volunteer, assign, audit `REQUEST_APPROVED`, notification
-  `REQUEST_APPROVED`, workflow callback. **Auto-assign flow:** delegated to
-  `reliefServices.autoDispatchService`, audit `REQUEST_AUTO_ASSIGNED` or
-  `REQUEST_AUTO_ASSIGN_FAILED`; NGO callers must own and be recommended for
-  the selected `ngoId`. **Reject:** audit `REQUEST_REJECTED`, notification
+  `approve` / `reject`. **Approve flow:** re-validate, reserve, assign,
+  audit `REQUEST_APPROVED`, notification `REQUEST_APPROVED`, workflow
+  callback. **Reject:** audit `REQUEST_REJECTED`, notification
   `REQUEST_REJECTED`, workflow callback. **RBAC:** `ADMIN` or authorized
   `NGO` (request/NGO scope); `adminOnly = ADMIN | NGO`; `assertNgoScope`;
   `assertNgoRecommendationScope`. With a `taskToken`, `approve` only sends
@@ -358,13 +334,10 @@ serialization in `adminService` (`toCsv`, `csvCell`); `exportReport`.
 **Routes (`/api/admin/*`, `ADMIN`/authorized `NGO`):** `GET /ngos/pending`,
 `POST /ngos/:ngoId/verify`, `GET /ngos/:ngoId/documents/download-url`,
 `GET /recommendations/pending`, `POST /recommendations/:requestId/approve`,
-`POST /recommendations/:requestId/auto-assign`,
-`POST /recommendations/:requestId/open-for-claim`,
 `POST /recommendations/:requestId/reject`, `GET /operations/overview`,
 `GET /audit-logs`, `POST /reports/export`. **Internal:**
 `POST /internal/admin/checks/pending-sla`. **Payloads:** `approveSchema`
 (`requestId`, `ngoId`, `volunteerId`, `volunteerName?`, `taskToken?`),
-`autoAssignSchema` (`ngoId?`), `openForClaimSchema` (`ngoId`),
 `rejectSchema` (`requestId`, `reason?`, `taskToken?`), `verifySchema`.
 **Config:** `config/env.js`. **Tests:** `tests/adminAudit.test.js`.
 **Container:** `Dockerfile`.

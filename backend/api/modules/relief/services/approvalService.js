@@ -1,46 +1,16 @@
-import { randomUUID } from 'node:crypto';
 import { httpError } from '../lib/http.js';
 
 const APPROVABLE = ['SUBMITTED', 'AI_ANALYZED', 'PENDING_APPROVAL'];
-
-function normalizeVolunteerId(volunteerId) {
-  if (!volunteerId) return volunteerId;
-  return String(volunteerId).startsWith('vol_') ? String(volunteerId) : `vol_${volunteerId}`;
-}
 
 export function createApprovalService({
   repositories,
   matching,
   inventoryService,
   assignmentService,
-  volunteers,
   events,
   logger,
 }) {
   const { requests, recommendations } = repositories;
-
-  async function releaseStock({ ngoId, request, actorId }) {
-    await inventoryService
-      .release(ngoId, request.assistanceType, request.quantity, {
-        actorId,
-        requestId: request.requestId,
-        region: request.region,
-      })
-      .catch((releaseErr) => logger.warn('Approval inventory release failed', {
-        error: releaseErr.message,
-        requestId: request.requestId,
-      }));
-  }
-
-  async function releaseVolunteer(volunteerId, reservationId) {
-    if (!volunteers?.releaseReservation || !reservationId) return;
-    await volunteers.releaseReservation(volunteerId, reservationId)
-      .catch((releaseErr) => logger.warn('Volunteer reservation release failed', {
-        error: releaseErr.message,
-        volunteerId,
-        reservationId,
-      }));
-  }
 
   async function approve({ requestId, ngoId, volunteerId, volunteerName, actorId }) {
     const request = await requests.getById(requestId);
@@ -66,26 +36,6 @@ export function createApprovalService({
       throw httpError(409, 'INSUFFICIENT_STOCK', 'Insufficient inventory to approve this request');
     }
 
-    const normalizedVolunteerId = normalizeVolunteerId(volunteerId);
-    const reservationId = `rsv_${randomUUID()}`;
-    let volunteerReserved = false;
-    try {
-      if (volunteers?.reserveForRequest) {
-        const reservation = await volunteers.reserveForRequest(
-          normalizedVolunteerId,
-          requestId,
-          reservationId,
-        );
-        if (!reservation.ok) {
-          throw httpError(409, 'VOLUNTEER_ALREADY_ASSIGNED', 'Selected volunteer is no longer available');
-        }
-        volunteerReserved = true;
-      }
-    } catch (err) {
-      await releaseStock({ ngoId, request, actorId });
-      throw err;
-    }
-
     const pickup = validation.ngo
       ? {
           name: validation.ngo.name,
@@ -94,19 +44,23 @@ export function createApprovalService({
         }
       : null;
 
+    const stockMeta = { actorId, requestId, region: request.region };
     let assignment;
     try {
       assignment = await assignmentService.create(request, {
         ngoId,
-        volunteerId: normalizedVolunteerId,
+        volunteerId,
         volunteerName,
         pickup,
         expectedStatuses: APPROVABLE,
-        ...(volunteerReserved ? { volunteerReservationId: reservationId } : {}),
       });
     } catch (err) {
-      await releaseVolunteer(normalizedVolunteerId, volunteerReserved ? reservationId : null);
-      await releaseStock({ ngoId, request, actorId });
+      await inventoryService
+        .release(ngoId, request.assistanceType, request.quantity, stockMeta)
+        .catch((releaseErr) => logger.warn('Approval inventory release failed', {
+          error: releaseErr.message,
+          requestId,
+        }));
       throw err;
     }
 
@@ -115,10 +69,10 @@ export function createApprovalService({
         ...(request.aiRecommendation || {}),
         approvedBy: actorId || 'system',
         approvedNgoId: ngoId,
-        approvedVolunteerId: normalizedVolunteerId,
+        approvedVolunteerId: volunteerId,
         approvedAt: new Date().toISOString(),
       },
-    }).catch((err) => logger.warn('Approval metadata update failed', { error: err.message, requestId }));
+    });
 
     await recommendations.updateStatus(requestId, ngoId, 'ACCEPTED').catch(() => {});
 
@@ -128,11 +82,10 @@ export function createApprovalService({
       recipientRole: 'CITIZEN',
       requestId,
       message: 'Your relief request was approved',
-    }).catch((err) => logger.warn('Approval notification failed', { error: err.message, requestId }));
-    await events.publishWorkflowEvent({ event: 'REQUEST_APPROVED', requestId, ngoId, volunteerId: normalizedVolunteerId })
-      .catch((err) => logger.warn('Approval workflow event failed', { error: err.message, requestId }));
+    });
+    await events.publishWorkflowEvent({ event: 'REQUEST_APPROVED', requestId, ngoId, volunteerId });
 
-    logger.info('Request approved', { requestId, ngoId, volunteerId: normalizedVolunteerId, actorId });
+    logger.info('Request approved', { requestId, ngoId, volunteerId, actorId });
     return { assignment, validation };
   }
 

@@ -28,37 +28,13 @@ cd infra/terraform
 terraform init
 terraform fmt -check
 terraform validate
-terraform plan -var="aws_region=ap-south-1" \
-  -var="internal_service_secret=<strong-random-secret>" -out tfplan
+terraform plan -out tfplan
 terraform apply tfplan
 ```
 
 Variables: `project` (`warmthos`), `environment` (`aws`),
-`aws_region` (Terraform default `us-east-1`; the deployed stack uses
-`ap-south-1`, so pass `-var="aws_region=ap-south-1"`), and
-`internal_service_secret` (sensitive; set a real random value for deployment).
-
-### Current deployed resources (verified 2026-12-17)
-
-The Terraform plan `tfplan` was applied locally with `AWS_PROFILE=warmthos`:
-
-| Output / resource | Current value |
-|---|---|
-| Region | `ap-south-1` |
-| Live frontend | `https://<cloudfront-domain>` |
-| API base | `https://<cloudfront-domain>/api` |
-| CloudFront distribution | `<cloudfront-distribution-id>` (WAF `warmthos-aws-frontend` attached) |
-| ALB DNS | `warmthos-aws-alb-419372916.ap-south-1.elb.amazonaws.com` |
-| ECS cluster / services | `warmthos-aws` / `warmthos-api`, `warmthos-ai-agent` (1/1 each) |
-| ECR images | `warmthos-api` and `warmthos-ai-agent`; ECS task definitions use `:latest` (also tagged `7f53d44`) |
-| Cognito | pool `<cognito-user-pool-id>`, client `<cognito-app-client-id>` |
-| Demo data | 12 NGOs, 19 volunteers, 39 inventory rows, 7 relief requests, 4 users |
-
-Operational state: CloudFront serves the SPA and `/api/*` to the ALB; WAF is
-active; both ECS services are stable and ALB targets are healthy. The
-CloudFront Free flat-rate plan is not subscribed. Bedrock's Nova 2 Lite
-inference profile is active but runtime quotas are zero, so AI requests use
-the grounded deterministic fallback.
+`aws_region` (`us-east-1`), and `internal_service_secret` (sensitive; set a
+real random value for deployment).
 
 ### Provisioned resources
 
@@ -145,26 +121,12 @@ the grounded deterministic fallback.
   dependency status.
 - X-Ray support exists in code behind `ENABLE_XRAY`; Terraform does not run
   an X-Ray daemon sidecar, so it is disabled by default.
-- Automated checks: API tests, AI tests, frontend build, local Docker health
-  checks, and E2E scripts.
-- Live deployment checks (2026-12-17): frontend `/`, `/login`, `/favicon.svg`,
-  and hashed JS/CSS assets returned 200 through CloudFront; `/api/health/services`
-  returned 200; CORS preflight returned 204; public shelters loaded; Cognito
-  auth/sync worked for the demo accounts; ECS services were steady at 1/1; and
-  `/api/admin/system/health` reported API `UP` with the AI service reachable.
-- Current AI caveat: the Nova 2 Lite inference profile is `ACTIVE`, but Nova 2
-  Lite global cross-region runtime quotas are 0 RPM/TPM in the account.
-  `Converse` returns `ThrottlingException: Too many tokens per day`, so the AI
-  service uses `mock-fallback`; request a Bedrock quota increase to enable
-  model-generated responses.
+- Operational checks: API tests, AI tests, frontend build, local Docker
+  health checks, and E2E scripts.
 
 ## 6. CI/CD (`.github/workflows/`)
 
 ### `deploy.yml`
-
-The workflow is available for future releases. The current deployment was
-performed locally with the AWS CLI (Terraform apply, ECR push, ECS force
-deployment, S3 sync, CloudFront invalidation); GitHub Actions was not used.
 
 - Trigger: push to `main`, or manual `workflow_dispatch`.
 - `test`: Node 20 API tests, Python 3.11 AI tests, frontend production build
@@ -175,10 +137,10 @@ deployment, S3 sync, CloudFront invalidation); GitHub Actions was not used.
   ECS services and waits for stability, then builds the frontend and syncs
   `frontend/dist` to S3 / invalidates CloudFront.
 
-Required GitHub secrets (the current stack's region is `ap-south-1`):
+Required GitHub secrets:
 
-- `AWS_REGION` (set to `ap-south-1` for this stack)
-- `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`
+- `AWS_REGION`, `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`,
+  `AWS_SECRET_ACCESS_KEY`
 - `ECS_CLUSTER` (`warmthos-aws`)
 - `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`
 - Optional demo passwords: `VITE_DEMO_CITIZEN_PASSWORD`,

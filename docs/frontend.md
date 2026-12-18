@@ -1,16 +1,10 @@
 # Frontend
 
 React + Tailwind CSS SPA. Vite. Build output `frontend/dist`. Local Docker
-nginx + Docker Compose; AWS S3 + CloudFront + AWS WAF (Terraform-managed, with
-`/api/*` forwarded to the ALB); production `npm run build`. Manual vendor
-chunk splitting in `vite.config.js` (`react`, `react-query`, `aws`, `http`,
+nginx + Docker Compose; AWS S3 + CloudFront (Terraform-managed, with `/api/*`
+forwarded to the ALB); production `npm run build`. Manual vendor chunk
+splitting in `vite.config.js` (`react`, `react-query`, `aws`, `http`,
 `icons`) keeps the main chunk under the >500 kB warning threshold.
-
-**Current deployment:** https://<cloudfront-domain> in `ap-south-1`.
-The live SPA is served from the private S3 bucket through CloudFront with the
-favicon/brand-mark update; cloudfront returns 200 for `/`, `/login`,
-`/favicon.svg`, and built JS/CSS assets. The later demo-seed UI commit needs
-a fresh frontend build, S3 sync, and CloudFront invalidation to go live.
 
 ## Stack
 - `react`, `react-router-dom`, `@tanstack/react-query`, `axios`,
@@ -34,9 +28,6 @@ a fresh frontend build, S3 sync, and CloudFront invalidation to go live.
   (`getAuthToken`); login/register/logout. Password reset and email
   verification are intentionally not implemented in the frontend.
 - Built via Docker Compose `args` `VITE_*`; CI `VITE_AUTH_MODE=aws`.
-- Current deployed build: `VITE_API_BASE_URL=https://<cloudfront-domain>/api`,
-  `VITE_AUTH_MODE=aws`, `VITE_AWS_REGION=ap-south-1`, Cognito pool
-  `<cognito-user-pool-id>`, client `<cognito-app-client-id>`.
 
 ## API client (`config/api.js`)
 - Axios `api` instance `baseURL=VITE_API_BASE_URL`.
@@ -132,19 +123,18 @@ board); `/notifications` is protected for all authenticated roles.
   `GET /relief/inventory/summary/regional`; `GET /relief/inventory/:ngoId`;
   low-stock; `ngoIds` scope. `inventory history` if rendered per service.
 - `Recommendations` — incoming **AI-recommended requests** for the selected
-  NGO; auto-assign/manual/open-for-claim disabled until that NGO is `VERIFIED`;
-  explanation cards: `reasoning`, `priorityScore`, `urgency`,
+  NGO; open-for-claim disabled until that NGO is `VERIFIED`; explanation
+  cards: `reasoning`, `priorityScore`, `urgency`,
   `assistanceType`, `quantity`, `rankedNgoIds`, `distanceKm`, `model`;
   `GET /admin/recommendations/pending` or `/relief/recommendations`;
-  **Approve & auto-assign** `POST /admin/recommendations/:id/auto-assign`
-  `{ ngoId }` (nearest available volunteer for the selected NGO); expandable
-  **Manual assignment** `POST /admin/recommendations/:id/approve` `{ ngoId,
+  **Approve** `POST /admin/recommendations/:id/approve` `{ ngoId,
   volunteerId, volunteerName? }`; **Open for claim**
   `POST /admin/recommendations/:id/open-for-claim` `{ ngoId }` to reserve stock
   and publish the bundle on `/drives`; **Reject** `POST
   /admin/recommendations/:id/reject` `{ reason? }`; authorized NGO scope;
-  volunteer roster `GET /internal…` exposed admin-side; `VALIDATION_FAILED`
-  display; `PENDING_APPROVAL`; link to Blanket Run board.
+  volunteer roster `GET /internal…` exposed admin-side; choose
+  `volunteerId`; `VALIDATION_FAILED` display; `PENDING_APPROVAL`; link to
+  Blanket Run board.
 - `NgoDashboard` + `Recommendations` + `Inventory` + `Volunteer` roster
   (rendered in `Recommendations` / `NgoDashboard` per page).
 
@@ -177,12 +167,10 @@ board); `/notifications` is protected for all authenticated roles.
 - `Approvals` — **human-in-the-loop review queue** for AI recommendations
   + assignments; recommendation `reasoning`, `priorityScore`, `urgency`,
   `rankedNgoIds`, `candidateVolunteers`, `model`; matching checks; choose
-  `ngoId`, `volunteerId`, `volunteerName`; primary **Approve & auto-assign**
-  `POST /admin/recommendations/:id/auto-assign` `{}` (nearest eligible NGO and
-  volunteer), fallback manual **Assign manually**, reject + `reason`;
-  `PENDING_APPROVAL`; `ASSIGNED`; audit; **Open for claim**
-  `POST /admin/recommendations/:id/open-for-claim` `{ ngoId }`; auto-assign
-  success summary with selected volunteer/NGO and distance; link to the
+  `ngoId`, `volunteerId`, `volunteerName`; approve/reject + `reason`;
+  `PENDING_APPROVAL`; `ASSIGNED`; audit; Step Functions `taskToken`
+  passthrough when present; **Open for claim**
+  `POST /admin/recommendations/:id/open-for-claim` `{ ngoId }`; link to the
   Blanket Run board.
 - `AuditLogs` — **searchable audit log table** (client-side search/filter);
   `auditId`, `actorId`, `actorRole`, `action`, `entityType`, `entityId`,
@@ -206,10 +194,6 @@ board); `/notifications` is protected for all authenticated roles.
   `/volunteer`, or `/admin` based on the authenticated user's role.
 - Demo credentials are compiled into the frontend bundle; use dedicated demo
   accounts only. In AWS mode the accounts must exist in Cognito.
-- Deployed AWS demo emails: `demo.citizen@example.com`,
-  `demo.ngo@example.com`, `demo.volunteer@example.com`, and
-  `demo.admin@example.com`. The confirmed Cognito accounts use the matching
-  demo passwords documented in [aws-setup.md](./aws-setup.md#3-prepare-demo-users).
 
 ## Build & test
 ```bash
@@ -220,10 +204,6 @@ npm run build      # production bundle (vendor chunks split; no size warning)
 ```
 Full-stack Docker: `docker compose up -d --build` → `http://localhost:5173`.
 CI builds production + runs backend tests (`.github/workflows/deploy.yml`).
-The current AWS frontend was built with the deployed `VITE_*` values above,
-synced to the frontend bucket, and invalidated through CloudFront manually.
-The bucket currently also holds an unrelated preserved object, so avoid
-`aws s3 sync --delete` unless the bucket contains only frontend assets.
 
 ## Known frontend gaps (honest)
 - Password reset and email verification are intentionally out of scope for

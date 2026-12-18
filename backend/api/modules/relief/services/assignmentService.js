@@ -29,18 +29,11 @@ export function normalizeVolunteerId(volunteerId) {
   return String(volunteerId).startsWith('vol_') ? String(volunteerId) : `vol_${volunteerId}`;
 }
 
-export function createAssignmentService({ config, repositories, publicS3, events, logger, inventoryService, volunteers }) {
+export function createAssignmentService({ config, repositories, publicS3, events, logger, inventoryService }) {
   const { assignments, requests } = repositories;
   const now = () => new Date().toISOString();
 
-  function buildAssignment(request, {
-    assignmentId,
-    ngoId,
-    volunteerId,
-    volunteerName,
-    pickup,
-    volunteerReservationId,
-  }) {
+  function buildAssignment(request, { assignmentId, ngoId, volunteerId, volunteerName, pickup }) {
     const dropoff = {
       name: request.region,
       latitude: request.latitude,
@@ -59,7 +52,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
       dropoff,
       distanceKm,
       status: 'ASSIGNED',
-      ...(volunteerReservationId ? { volunteerReservationId } : {}),
       proofKeys: [],
       events: [{ status: 'ASSIGNED', at: now() }],
       createdAt: now(),
@@ -92,7 +84,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
     volunteerName,
     pickup,
     expectedStatuses = APPROVAL_STATES,
-    volunteerReservationId,
   }) {
     const assignmentId = `asg_${randomUUID()}`;
     const normalizedVolunteerId = normalizeVolunteerId(volunteerId);
@@ -117,7 +108,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
       volunteerId: normalizedVolunteerId,
       volunteerName,
       pickup,
-      volunteerReservationId,
     });
     try {
       await assignments.put(assignment);
@@ -139,13 +129,7 @@ export function createAssignmentService({ config, repositories, publicS3, events
     return assignment;
   }
 
-  async function claim(request, {
-    volunteerId,
-    volunteerName,
-    pickup,
-    actorId,
-    volunteerReservationId,
-  }) {
+  async function claim(request, { volunteerId, volunteerName, pickup, actorId }) {
     if (!request?.openToken) {
       throw httpError(409, 'INVALID_STATE', 'Request is not open for claim');
     }
@@ -176,7 +160,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
       volunteerId: normalizedVolunteerId,
       volunteerName,
       pickup,
-      volunteerReservationId,
     });
     try {
       await assignments.put(assignment);
@@ -219,31 +202,17 @@ export function createAssignmentService({ config, repositories, publicS3, events
     return assignment;
   }
 
-  function assertAssignmentAccess(assignment, user) {
-    if (!user?.role) throw httpError(403, 'FORBIDDEN', 'An authenticated actor is required');
-    if (user.role === 'VOLUNTEER') {
-      const ownId = normalizeVolunteerId(user.userId);
-      if (assignment.volunteerId !== ownId && assignment.volunteerId !== user.userId) {
-        throw httpError(403, 'FORBIDDEN', 'This assignment is not yours');
-      }
-      return;
-    }
-    if (user.role === 'NGO') {
-      const scope = Array.isArray(user.ngoIds) ? user.ngoIds : [];
-      if (!scope.includes(assignment.ngoId)) {
-        throw httpError(403, 'FORBIDDEN', 'This assignment is outside your NGO scope');
-      }
-      return;
-    }
-    if (user.role !== 'ADMIN') {
-      throw httpError(403, 'FORBIDDEN', 'You cannot manage assignments');
-    }
-  }
-
   async function updateStatus(assignmentId, status, user) {
     const assignment = await assignments.getById(assignmentId);
     if (!assignment) throw httpError(404, 'ASSIGNMENT_NOT_FOUND', 'Assignment not found');
-    assertAssignmentAccess(assignment, user);
+    if (
+      user &&
+      user.role === 'VOLUNTEER' &&
+      assignment.volunteerId !== user.userId &&
+      assignment.volunteerId !== `vol_${user.userId}`
+    ) {
+      throw httpError(403, 'FORBIDDEN', 'This assignment is not yours');
+    }
     const allowed = TRANSITIONS[assignment.status] || [];
     if (!allowed.includes(status)) {
       throw httpError(400, 'INVALID_TRANSITION', `Cannot transition ${assignment.status} -> ${status}`);
@@ -252,9 +221,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
     const patch = { status, events: history };
     if (status === 'DELIVERED') patch.deliveredAt = now();
     const updated = await assignments.update(assignmentId, patch);
-    if (['DELIVERED', 'CANCELLED'].includes(status)) {
-      await releaseVolunteerReservation(assignment);
-    }
 
     const stockMeta = { actorId: user?.userId || 'system', requestId: assignment.requestId, assignmentId, region: assignment.dropoff?.name || '' };
     if (status === 'DELIVERED') {
@@ -262,16 +228,14 @@ export function createAssignmentService({ config, repositories, publicS3, events
         await inventoryService.fulfill(assignment.ngoId, assignment.category, assignment.quantity, stockMeta).catch((err) => logger.warn('Inventory fulfill failed', { error: err.message, assignmentId }));
       }
       await requests.update(assignment.requestId, { status: 'DELIVERED' });
-      if (events) {
-        await events.publishNotification({
+      await events.publishNotification({
           event: 'DELIVERY_COMPLETED',
           recipientId: assignment.volunteerId.startsWith('vol_') ? assignment.volunteerId.slice(4) : assignment.volunteerId,
           recipientRole: 'VOLUNTEER',
-          requestId: assignment.requestId,
-          assignmentId,
-          message: 'Delivery marked complete',
-        }).catch((err) => logger.warn('Delivery notification failed', { error: err.message, assignmentId }));
-      }
+        requestId: assignment.requestId,
+        assignmentId,
+        message: 'Delivery marked complete',
+      });
     } else if (status === 'IN_TRANSIT') {
       await requests.update(assignment.requestId, { status: 'IN_TRANSIT' });
     } else if (status === 'CANCELLED') {
@@ -281,16 +245,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
       await requests.update(assignment.requestId, { status: 'CANCELLED' });
     }
     return updated;
-  }
-
-  async function releaseVolunteerReservation(assignment) {
-    if (!volunteers?.releaseReservation || !assignment?.volunteerReservationId) return;
-    await volunteers.releaseReservation(assignment.volunteerId, assignment.volunteerReservationId)
-      .catch((err) => logger.warn('Volunteer reservation release failed', {
-        error: err.message,
-        assignmentId: assignment.assignmentId,
-        volunteerId: assignment.volunteerId,
-      }));
   }
 
   async function checkExpiredAssignments() {
@@ -324,7 +278,6 @@ export function createAssignmentService({ config, repositories, publicS3, events
   async function proofUrl(assignmentId, user, { fileName, contentType }) {
     const assignment = await assignments.getById(assignmentId);
     if (!assignment) throw httpError(404, 'ASSIGNMENT_NOT_FOUND', 'Assignment not found');
-    assertAssignmentAccess(assignment, user);
     const safe = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
     const key = `delivery-proofs/${assignmentId}/${Date.now()}-${safe}`;
     const command = new PutObjectCommand({
@@ -339,59 +292,18 @@ export function createAssignmentService({ config, repositories, publicS3, events
     return { uploadUrl, key, bucket: config.buckets.deliveryProofs, expiresIn: config.presignExpiresSec };
   }
 
-  async function scanAssignments() {
-    if (typeof assignments.scanAll === 'function') return assignments.scanAll();
-    const groups = await Promise.all(['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'].map((s) => assignments.queryByStatus(s)));
-    return groups.flat();
-  }
-
   async function list(user, query = {}) {
-    let rows;
+    if (query.volunteerId) return assignments.queryByVolunteer(query.volunteerId);
+    if (query.status) return assignments.queryByStatus(query.status);
     if (user?.role === 'VOLUNTEER') {
-      const ownId = normalizeVolunteerId(user.userId);
-      if (query.volunteerId && normalizeVolunteerId(query.volunteerId) !== ownId) {
-        throw httpError(403, 'FORBIDDEN', 'You can only view your own assignments');
-      }
-      rows = await assignments.queryByVolunteer(ownId);
-    } else if (user?.role === 'ADMIN') {
-      if (query.volunteerId) {
-        rows = await assignments.queryByVolunteer(normalizeVolunteerId(query.volunteerId));
-      } else if (query.status) {
-        rows = await assignments.queryByStatus(query.status);
-      } else {
-        rows = await scanAssignments();
-      }
-    } else if (user?.role === 'NGO') {
-      const scope = Array.isArray(user.ngoIds) ? user.ngoIds : [];
-      if (query.ngoId && !scope.includes(query.ngoId)) {
-        throw httpError(403, 'FORBIDDEN', 'NGO is not authorized for this scope');
-      }
-      rows = (await scanAssignments()).filter((assignment) => (
-        scope.includes(assignment.ngoId) && (!query.ngoId || assignment.ngoId === query.ngoId)
-      ));
-    } else {
-      throw httpError(403, 'FORBIDDEN', 'Assignments are not available for this role');
+      return assignments.queryByVolunteer(user.userId.startsWith('vol_') ? user.userId : `vol_${user.userId}`);
     }
-    if (query.status) rows = rows.filter((assignment) => assignment.status === query.status);
-    if (query.region) rows = rows.filter((assignment) => (assignment.dropoff?.name || '') === query.region);
-    if (query.category) rows = rows.filter((assignment) => assignment.category === query.category);
-    return [...rows].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return [];
   }
 
-  async function getById(assignmentId, user = null) {
+  async function getById(assignmentId) {
     const assignment = await assignments.getById(assignmentId);
     if (!assignment) throw httpError(404, 'ASSIGNMENT_NOT_FOUND', 'Assignment not found');
-    if (user) {
-      if (user.role === 'VOLUNTEER' && assignment.volunteerId !== normalizeVolunteerId(user.userId)) {
-        throw httpError(403, 'FORBIDDEN', 'This assignment is not yours');
-      }
-      if (user.role === 'NGO' && !(Array.isArray(user.ngoIds) ? user.ngoIds : []).includes(assignment.ngoId)) {
-        throw httpError(403, 'FORBIDDEN', 'This assignment is outside your NGO scope');
-      }
-      if (!['ADMIN', 'NGO', 'VOLUNTEER'].includes(user.role)) {
-        throw httpError(403, 'FORBIDDEN', 'You cannot view assignments');
-      }
-    }
     return assignment;
   }
 

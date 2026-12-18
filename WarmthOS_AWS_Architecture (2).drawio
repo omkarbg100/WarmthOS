@@ -4,16 +4,16 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="cloud" parent="1" style="sketch=0;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=15;fontStyle=1;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;" value="AWS Cloud – WarmthOS (deployed ap-south-1 · unified API + AI agent)" vertex="1">
+        <mxCell id="cloud" parent="1" style="sketch=0;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=15;fontStyle=1;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;strokeColor=#232F3E;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#232F3E;dashed=0;" value="AWS Cloud – WarmthOS (unified API + AI agent)" vertex="1">
           <mxGeometry height="930" width="1660" x="120" y="30" as="geometry" />
         </mxCell>
-        <mxCell id="z_frontend" parent="1" style="rounded=1;arcSize=2;fillColor=none;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;html=1;whiteSpace=wrap;strokeColor=#DD344C;fontColor=#DD344C;" value="1 · Edge, frontend &amp; identity" vertex="1">
-          <mxGeometry height="400" width="380" x="160" y="90" as="geometry" />
+        <mxCell id="z_frontend" parent="1" style="rounded=1;arcSize=2;fillColor=none;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;html=1;whiteSpace=wrap;strokeColor=#DD344C;fontColor=#DD344C;" value="1 · Frontend &amp; identity" vertex="1">
+          <mxGeometry height="400" width="360" x="160" y="90" as="geometry" />
         </mxCell>
-        <mxCell id="z_vpc" parent="1" style="sketch=0;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=14;fontStyle=1;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#8C4FFF;dashed=0;" value="2 · VPC – public ALB + private ECS" vertex="1">
+        <mxCell id="z_vpc" parent="1" style="sketch=0;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=14;fontStyle=1;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#8C4FFF;dashed=0;" value="2 · VPC – compute" vertex="1">
           <mxGeometry height="400" width="620" x="560" y="90" as="geometry" />
         </mxCell>
-        <mxCell id="cluster" parent="1" style="rounded=1;arcSize=2;fillColor=none;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;html=1;whiteSpace=wrap;strokeColor=#ED7100;fontColor=#ED7100;" value="Private subnets · ECS Fargate (1/1 each)" vertex="1">
+        <mxCell id="cluster" parent="1" style="rounded=1;arcSize=2;fillColor=none;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;html=1;whiteSpace=wrap;strokeColor=#ED7100;fontColor=#ED7100;" value="Private subnets · ECS Fargate" vertex="1">
           <mxGeometry height="310" width="360" x="780" y="140" as="geometry" />
         </mxCell>
         <mxCell id="z_data" parent="1" style="rounded=1;arcSize=2;fillColor=none;dashed=1;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;fontStyle=1;fontSize=14;html=1;whiteSpace=wrap;strokeColor=#3B48CC;fontColor=#3B48CC;" value="3 · Data &amp; storage" vertex="1">
@@ -23,30 +23,27 @@
           <mxGeometry height="220" width="550" x="1200" y="350" as="geometry" />
         </mxCell>
         <mxCell id="user" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#232F3D;strokeColor=none;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;shape=mxgraph.aws4.users;aspect=fixed;" value="Citizens · NGOs ·&lt;br&gt;Volunteers · Admins" vertex="1">
-          <mxGeometry height="60" width="60" x="30" y="230" as="geometry" />
+          <mxGeometry height="60" width="60" x="30" y="260" as="geometry" />
         </mxCell>
-        <mxCell id="waf" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.waf;" value="AWS WAF&lt;br&gt;rate-based rule" vertex="1">
-          <mxGeometry height="60" width="60" x="310" y="160" as="geometry" />
+        <mxCell id="cf" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudfront;" value="Amazon CloudFront" vertex="1">
+          <mxGeometry height="60" width="60" x="200" y="160" as="geometry" />
         </mxCell>
-        <mxCell id="cf" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudfront;" value="Amazon CloudFront&lt;br&gt;HTTPS · /api/* routing" vertex="1">
-          <mxGeometry height="60" width="60" x="190" y="160" as="geometry" />
+        <mxCell id="amp" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.amplify;" value="AWS Amplify&lt;br&gt;React SPA hosting" vertex="1">
+          <mxGeometry height="60" width="60" x="390" y="160" as="geometry" />
         </mxCell>
-        <mxCell id="fe_s3" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" value="Amazon S3&lt;br&gt;private SPA · OAC" vertex="1">
-          <mxGeometry height="60" width="60" x="430" y="160" as="geometry" />
+        <mxCell id="cog" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cognito;" value="Amazon Cognito&lt;br&gt;login · email verification · JWT" vertex="1">
+          <mxGeometry height="60" width="60" x="200" y="320" as="geometry" />
         </mxCell>
-        <mxCell id="cog" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cognito;" value="Amazon Cognito&lt;br&gt;login · JWT" vertex="1">
-          <mxGeometry height="60" width="60" x="190" y="330" as="geometry" />
-        </mxCell>
-        <mxCell id="alb" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elastic_load_balancing;" value="Application Load Balancer&lt;br&gt;(public subnets · HTTP origin)&lt;br&gt;default /api/* → api&lt;br&gt;/api/ai/* → ai-agent" vertex="1">
+        <mxCell id="alb" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#8C4FFF;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elastic_load_balancing;" value="Application Load Balancer&lt;br&gt;default /api/* → api&lt;br&gt;/api/ai/* → ai-agent" vertex="1">
           <mxGeometry height="60" width="60" x="600" y="130" as="geometry" />
         </mxCell>
         <mxCell id="ecr" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elastic_container_registry;" value="Amazon ECR&lt;br&gt;warmthos-api · warmthos-ai-agent" vertex="1">
-          <mxGeometry height="60" width="60" x="620" y="390" as="geometry" />
+          <mxGeometry height="60" width="60" x="620" y="400" as="geometry" />
         </mxCell>
-        <mxCell id="api" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ED7100;strokeColor=#ffffff;fontColor=#ffffff;fontStyle=1;fontSize=12;" value="Unified API · warmthos-api (ECS Fargate 1/1)&lt;br&gt;auth/profile · relief · admin/audit · notifications&lt;br&gt;in-process events · TTL cache · rate limiter" vertex="1">
+        <mxCell id="api" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ED7100;strokeColor=#ffffff;fontColor=#ffffff;fontStyle=1;fontSize=12;" value="Unified API (Node.js · ECS Fargate)&lt;br&gt;auth/profile · relief · admin/audit · notifications&lt;br&gt;in-process events · TTL cache · rate limiter" vertex="1">
           <mxGeometry height="90" width="300" x="810" y="180" as="geometry" />
         </mxCell>
-        <mxCell id="ai" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#01A88D;strokeColor=#ffffff;fontColor=#ffffff;fontStyle=1;fontSize=12;" value="AI Agent · warmthos-ai-agent (ECS Fargate 1/1)&lt;br&gt;FastAPI + Strands · AI_MODE=bedrock&lt;br&gt;Nova 2 Lite quota 0 → grounded fallback" vertex="1">
+        <mxCell id="ai" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#01A88D;strokeColor=#ffffff;fontColor=#ffffff;fontStyle=1;fontSize=12;" value="AI Agent (Python · ECS Fargate)&lt;br&gt;FastAPI + Strands · Bedrock/mock&lt;br&gt;direct HTTP from API" vertex="1">
           <mxGeometry height="80" width="300" x="810" y="300" as="geometry" />
         </mxCell>
         <mxCell id="ddb" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#C925D1;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.dynamodb;" value="Amazon DynamoDB&lt;br&gt;users, requests, inventory,&lt;br&gt;assignments, audit, notifications" vertex="1">
@@ -55,37 +52,34 @@
         <mxCell id="s3" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;" value="Amazon S3&lt;br&gt;photos, NGO docs,&lt;br&gt;delivery proofs, reports" vertex="1">
           <mxGeometry height="60" width="60" x="1440" y="190" as="geometry" />
         </mxCell>
-        <mxCell id="loc" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.location_service;" value="Amazon Location Service&lt;br&gt;geocode + route" vertex="1">
+        <mxCell id="loc" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#7AA116;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.location_service;" value="Amazon Location Service&lt;br&gt;geocode + route&lt;br&gt;(AWS mode)" vertex="1">
           <mxGeometry height="60" width="60" x="1640" y="110" as="geometry" />
         </mxCell>
-        <mxCell id="sec" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.secrets_manager;" value="AWS Secrets Manager&lt;br&gt;INTERNAL_SERVICE_SECRET" vertex="1">
+        <mxCell id="sec" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.secrets_manager;" value="AWS Secrets Manager&lt;br&gt;app secrets" vertex="1">
           <mxGeometry height="60" width="60" x="1230" y="410" as="geometry" />
         </mxCell>
         <mxCell id="cw" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#E7157B;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;" value="Amazon CloudWatch&lt;br&gt;logs, metrics, alarms" vertex="1">
-          <mxGeometry height="60" width="60" x="1390" y="410" as="geometry" />
+          <mxGeometry height="60" width="60" x="800" y="490" as="geometry" />
         </mxCell>
         <mxCell id="iam" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#DD344C;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.identity_and_access_management;" value="AWS IAM&lt;br&gt;api + ai-agent task roles" vertex="1">
           <mxGeometry height="60" width="60" x="1590" y="410" as="geometry" />
         </mxCell>
-        <mxCell id="bed" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.bedrock;" value="Amazon Bedrock&lt;br&gt;Nova 2 Lite · quota 0&lt;br&gt;grounded fallback active" vertex="1">
-          <mxGeometry height="60" width="60" x="1030" y="495" as="geometry" />
+        <mxCell id="bed" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;fillColor=#01A88D;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.bedrock;" value="Amazon Bedrock&lt;br&gt;foundation models&lt;br&gt;(aws mode)" vertex="1">
+          <mxGeometry height="60" width="60" x="850" y="-10" as="geometry" />
         </mxCell>
         <mxCell id="rcv" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#232F3E;fontSize=12;" value="In-app inbox&lt;br&gt;citizen · NGO · volunteer · admin" vertex="1">
-          <mxGeometry height="60" width="190" x="1110" y="620" as="geometry" />
+          <mxGeometry height="60" width="180" x="1100" y="610" as="geometry" />
         </mxCell>
-        <mxCell id="e1" edge="1" parent="1" source="user" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="waf" value="HTTPS">
+        <mxCell id="e1" edge="1" parent="1" source="user" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="cf" value="HTTPS">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e1b" edge="1" parent="1" source="waf" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="cf" value="filtered">
+        <mxCell id="e2" edge="1" parent="1" source="cf" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="amp" value="origin">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e2" edge="1" parent="1" source="cf" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="fe_s3" value="default /* · OAC">
+        <mxCell id="e3" edge="1" parent="1" source="user" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="cog" value="login">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e3" edge="1" parent="1" source="user" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="cog" value="sign-in / JWT">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e4" edge="1" parent="1" source="cf" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="alb" value="/api/* · HTTP origin">
+        <mxCell id="e4" edge="1" parent="1" source="amp" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="alb" value="HTTPS API calls + JWT">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e5" edge="1" parent="1" source="cog" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="api" value="JWKS / JWT verification">
@@ -94,16 +88,16 @@
         <mxCell id="e6" edge="1" parent="1" source="alb" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="api" value="default /api/*">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e7" edge="1" parent="1" source="alb" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="ai" value="/api/ai/*">
+        <mxCell id="e7" edge="1" parent="1" source="alb" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="ai" value="/api/ai/*">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e8" edge="1" parent="1" source="ecr" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="cluster" value="image pull">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e9" edge="1" parent="1" source="api" style="html=1;startArrow=block;startFill=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="ai" value="AI + internal tools via ALB">
+        <mxCell id="e9" edge="1" parent="1" source="api" style="html=1;startArrow=block;startFill=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="ai" value="HTTP: AI analysis / internal tools">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e10" edge="1" parent="1" source="ai" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="bed" value="Converse · quota 0 → fallback">
+        <mxCell id="e10" edge="1" parent="1" source="ai" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="bed" value="classify · prioritise · recommend">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e11" edge="1" parent="1" source="api" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="ddb" value="read / write">
@@ -115,13 +109,13 @@
         <mxCell id="e13" edge="1" parent="1" source="api" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="loc" value="geocode / route">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e14" edge="1" parent="1" source="sec" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="cluster" value="inject secret">
+        <mxCell id="e14" edge="1" parent="1" source="api" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="sec" value="secrets">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e15" edge="1" parent="1" source="api" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="cw" value="logs / metrics">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e16" edge="1" parent="1" source="ai" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="cw" value="logs / metrics">
+        <mxCell id="e16" edge="1" parent="1" source="ai" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="cw" value="logs / optional X-Ray">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="e17" edge="1" parent="1" source="iam" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="cluster" value="task roles">
@@ -130,14 +124,14 @@
         <mxCell id="e18" edge="1" parent="1" source="api" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#232F3E;fontSize=11;labelBackgroundColor=#ffffff;" target="rcv" value="in-process notifications">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="note_flow" parent="1" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;fillColor=#ffffff;strokeColor=#232F3E;fontSize=11;" value="&lt;b&gt;Request flow – citizen submits a relief request&lt;/b&gt;&lt;br&gt;1. Browser connects by HTTPS through AWS WAF to CloudFront&lt;br&gt;2. CloudFront serves the SPA from private S3 via OAC; SPA calls /api/*&lt;br&gt;3. CloudFront forwards /api/* to the public ALB&lt;br&gt;4. ALB routes default /api/* to API and /api/ai/* to AI agent&lt;br&gt;5. Cognito issues JWT; API validates and stores DynamoDB/S3/Location&lt;br&gt;6. API dispatches AI in-process through ALB with x-internal-secret&lt;br&gt;7. AI agent calls Bedrock; zero Nova 2 Lite quota → grounded fallback&lt;br&gt;8. Backend re-validates; human approval reserves stock and volunteer&lt;br&gt;9. Assignment, notifications, and audit are persisted; inbox updates" vertex="1">
-          <mxGeometry height="270" width="470" x="160" y="610" as="geometry" />
+        <mxCell id="note_flow" parent="1" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;fillColor=#ffffff;strokeColor=#232F3E;fontSize=12;" value="&lt;b&gt;Request flow – citizen submits a relief request&lt;/b&gt;&lt;br&gt;1. React app on Amplify (CloudFront origin)&lt;br&gt;2. Cognito authenticates and issues JWT&lt;br&gt;3. Browser calls ALB with bearer token&lt;br&gt;4. ALB routes /api/* to api; /api/ai/* to ai-agent&lt;br&gt;5. API validates, stores in DynamoDB/S3, calls Location&lt;br&gt;6. API dispatches AI in-process; AI agent calls Bedrock&lt;br&gt;7. Backend re-validates; human approval reserves stock&lt;br&gt;8. Assignment + notifications + audit are persisted" vertex="1">
+          <mxGeometry height="280" width="470" x="160" y="590" as="geometry" />
         </mxCell>
-        <mxCell id="note_runtime" parent="1" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;fillColor=#ffffff;strokeColor=#232F3E;fontSize=11;" value="&lt;b&gt;Current runtime&lt;/b&gt;&lt;br&gt;The unified API owns auth, relief, admin/audit, and notifications.&lt;br&gt;AI and notification events are dispatched in-process.&lt;br&gt;Deployed ECS services: warmthos-api and warmthos-ai-agent (1/1).&lt;br&gt;CloudFront + WAF, private S3 via OAC, public ALB, Cognito,&lt;br&gt;DynamoDB, S3, Location, Secrets Manager, ECR, CloudWatch, IAM.&lt;br&gt;&lt;br&gt;&lt;b&gt;Removed:&lt;/b&gt; Redis, SQS/SNS, DLQs, Step Functions,&lt;br&gt;EventBridge, gateway, standalone auth/relief/admin/&lt;br&gt;notification services, and workflow-runner." vertex="1">
-          <mxGeometry height="270" width="440" x="660" y="610" as="geometry" />
+        <mxCell id="note_runtime" parent="1" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;fillColor=#ffffff;strokeColor=#232F3E;fontSize=12;" value="&lt;b&gt;Current runtime&lt;/b&gt;&lt;br&gt;The unified API owns auth, relief, admin/audit, and notifications.&lt;br&gt;AI and notification events are dispatched in-process.&lt;br&gt;&lt;br&gt;&lt;b&gt;Removed:&lt;/b&gt; Redis, SQS/SNS, DLQs, Step Functions,&lt;br&gt;EventBridge, gateway, standalone auth/relief/admin/&lt;br&gt;notification services, and workflow-runner." vertex="1">
+          <mxGeometry height="280" width="420" x="660" y="590" as="geometry" />
         </mxCell>
-        <mxCell id="note_local" parent="1" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;fillColor=#ffffff;strokeColor=#232F3E;fontSize=11;" value="&lt;b&gt;Local runtime / live AWS deployment&lt;/b&gt;&lt;br&gt;Local: frontend :5173 · api :3000 · ai-agent :3003&lt;br&gt;LocalStack :4566 (DynamoDB, S3, Secrets Manager)&lt;br&gt;AI_MODE=mock locally; E2E scripts under infra/scripts/.&lt;br&gt;&lt;br&gt;&lt;b&gt;Live (ap-south-1):&lt;/b&gt; https://<cloudfront-domain>&lt;br&gt;Demo seed: 12 NGOs · 19 volunteers · 39 inventory rows&lt;br&gt;7 relief requests · 4 demo accounts&lt;br&gt;Bedrock runtime quota 0 → grounded fallback&lt;br&gt;CloudFront Free flat-rate plan not subscribed" vertex="1">
-          <mxGeometry height="270" width="410" x="1320" y="610" as="geometry" />
+        <mxCell id="note_local" parent="1" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=12;spacingTop=8;fillColor=#ffffff;strokeColor=#232F3E;fontSize=12;" value="&lt;b&gt;Local runtime (docker compose)&lt;/b&gt;&lt;br&gt;frontend :5173 · api :3000 · ai-agent :3003&lt;br&gt;localstack :4566 (DynamoDB, S3, Secrets Manager)&lt;br&gt;AI_MODE=mock by default; no LLM called locally.&lt;br&gt;E2E: infra/scripts/e2e-local.mjs,&lt;br&gt;infra/scripts/e2e-test.mjs" vertex="1">
+          <mxGeometry height="280" width="430" x="1300" y="600" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

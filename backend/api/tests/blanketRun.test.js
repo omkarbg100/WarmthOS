@@ -508,22 +508,6 @@ test('blanket run board enforces roles and exposes only safe, scoped operational
     canClaim: false,
     claimBlockedReason: 'VOLUNTEER_PROFILE_REQUIRED',
   });
-  profiles.set('vol_usr_vol2', {
-    volunteerId: 'vol_usr_vol2',
-    userId: 'usr_vol2',
-    name: 'Close Volunteer',
-    region: 'Delhi',
-    latitude: 28.65,
-    longitude: 77.25,
-    availability: 'AVAILABLE',
-    reservedForRequestId: 'req_other',
-  });
-  const reservedBoard = await service.getBoard({ userId: 'usr_vol2', role: 'VOLUNTEER' });
-  assert.deepEqual(reservedBoard.viewer, {
-    role: 'VOLUNTEER',
-    canClaim: false,
-    claimBlockedReason: 'VOLUNTEER_ALREADY_ASSIGNED',
-  });
 });
 
 test('open-for-claim validates scope and stock, transitions safely, and rolls back reservation on a race', async () => {
@@ -901,99 +885,6 @@ test('claim enforces volunteer profile/availability and delegates open-token cla
   assert.equal(rolledBack.ngoId, 'ngo_1');
 });
 
-test('claim reserves the volunteer atomically and releases the reservation when assignment creation fails', async () => {
-  const openRequest = {
-    requestId: 'req_open',
-    citizenId: 'usr_citizen',
-    region: 'Delhi',
-    assistanceType: 'BLANKETS',
-    quantity: 3,
-    urgency: 'HIGH',
-    latitude: 28.6139,
-    longitude: 77.209,
-    status: 'OPEN_FOR_CLAIM',
-    ngoId: 'ngo_1',
-    openToken: 'opn_test',
-    openedBy: 'usr_admin',
-    openedAt: minutesAgo(5),
-    priorityScore: 70,
-  };
-  const profile = {
-    volunteerId: 'vol_usr_v1',
-    userId: 'usr_v1',
-    name: 'Asha',
-    region: 'Delhi',
-    availability: 'AVAILABLE',
-  };
-  const reservations = [];
-  const releases = [];
-  const volunteerRepo = {
-    getById: async (volunteerId) => (volunteerId === profile.volunteerId ? structuredClone(profile) : null),
-    reserveForRequest: async (volunteerId, requestId, reservationId) => {
-      reservations.push({ volunteerId, requestId, reservationId });
-      return { ok: true };
-    },
-    releaseReservation: async (volunteerId, reservationId) => {
-      releases.push({ volunteerId, reservationId });
-      return { ok: true };
-    },
-  };
-  const serviceClient = {
-    async getNgo() {
-      return verifiedNgo;
-    },
-  };
-  const delegated = [];
-  const claimed = buildService({
-    requests: createRequestStore([openRequest]),
-    volunteerRepo,
-    serviceClient,
-    assignmentService: {
-      claim: async (_request, input) => {
-        delegated.push(input);
-        return { assignmentId: 'asg_reserved' };
-      },
-    },
-  });
-  await claimed.claim('req_open', { userId: 'usr_v1', role: 'VOLUNTEER' });
-  assert.equal(reservations.length, 1);
-  assert.equal(reservations[0].requestId, 'req_open');
-  assert.equal(delegated[0].volunteerReservationId, reservations[0].reservationId);
-  assert.equal(releases.length, 0);
-
-  const rejectedReservation = buildService({
-    requests: createRequestStore([openRequest]),
-    volunteerRepo: {
-      ...volunteerRepo,
-      reserveForRequest: async () => ({ ok: false }),
-    },
-    serviceClient,
-    assignmentService: { claim: async () => assert.fail('must not claim without a reservation') },
-  });
-  await assert.rejects(
-    () => rejectedReservation.claim('req_open', { userId: 'usr_v1', role: 'VOLUNTEER' }),
-    (err) => err.status === 409 && err.code === 'VOLUNTEER_ALREADY_ASSIGNED',
-  );
-
-  const failing = buildService({
-    requests: createRequestStore([openRequest]),
-    volunteerRepo,
-    serviceClient,
-    assignmentService: {
-      claim: async () => {
-        throw new Error('assignment write failed');
-      },
-    },
-  });
-  await assert.rejects(
-    () => failing.claim('req_open', { userId: 'usr_v1', role: 'VOLUNTEER' }),
-    /assignment write failed/,
-  );
-  assert.equal(releases.length, 1);
-  assert.equal(releases[0].volunteerId, 'vol_usr_v1');
-  assert.equal(releases[0].reservationId, reservations[1].reservationId);
-});
-
 test('approval releases reserved stock when conditional assignment creation loses a state race', async () => {
   const request = {
     requestId: 'req_pending',
@@ -1190,7 +1081,6 @@ test('blanket run HTTP routes enforce identity, validation, and admin/NGO delega
   const claimCalls = [];
   const withdrawCalls = [];
   const adminCalls = [];
-  const autoCalls = [];
   const fakeBlanket = {
     async getBoard(user, query) {
       boardCalls.push({ user, query });
@@ -1227,20 +1117,12 @@ test('blanket run HTTP routes enforce identity, validation, and admin/NGO delega
         adminCalls.push({ input, actor });
         return { requestId: input.requestId, status: 'OPEN_FOR_CLAIM', ngoId: input.ngoId };
       },
-      async autoAssign(input, actor) {
-        autoCalls.push({ input, actor });
-        return {
-          assignment: { assignmentId: 'asg_auto' },
-          selection: { ngoId: input.ngoId || 'ngo_nearest', volunteerId: 'vol_nearest' },
-        };
-      },
     },
   });
   const { server, url } = await listen(app);
   const citizenHeaders = await authHeaders({ userId: 'usr_citizen', email: 'c@example.com', role: 'CITIZEN', ngoIds: [] }, config);
   const volunteerHeaders = await authHeaders({ userId: 'usr_v1', email: 'v@example.com', role: 'VOLUNTEER', ngoIds: [] }, config);
   const adminHeaders = await authHeaders({ userId: 'usr_admin', email: 'a@example.com', role: 'ADMIN', ngoIds: [] }, config);
-  const ngoHeaders = await authHeaders({ userId: 'usr_ngo', email: 'n@example.com', role: 'NGO', ngoIds: ['ngo_1'] }, config);
 
   try {
     const noAuth = await fetch(`${url}/api/relief/blanket-run`);
@@ -1312,42 +1194,6 @@ test('blanket run HTTP routes enforce identity, validation, and admin/NGO delega
     assert.equal((await opened.json()).status, 'OPEN_FOR_CLAIM');
     assert.deepEqual(adminCalls[0].input, { requestId: 'req_1', ngoId: 'ngo_1' });
     assert.equal(adminCalls[0].actor.userId, 'usr_admin');
-
-    const volunteerAuto = await fetch(`${url}/api/admin/recommendations/req_1/auto-assign`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...volunteerHeaders },
-      body: JSON.stringify({ ngoId: 'ngo_1' }),
-    });
-    assert.equal(volunteerAuto.status, 403);
-    assert.equal(autoCalls.length, 0);
-
-    const invalidAuto = await fetch(`${url}/api/admin/recommendations/req_1/auto-assign`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...adminHeaders },
-      body: JSON.stringify({ ngoId: '' }),
-    });
-    assert.equal(invalidAuto.status, 400);
-    assert.equal((await invalidAuto.json()).error.code, 'VALIDATION_ERROR');
-    assert.equal(autoCalls.length, 0);
-
-    const adminAuto = await fetch(`${url}/api/admin/recommendations/req_1/auto-assign`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...adminHeaders },
-      body: JSON.stringify({}),
-    });
-    assert.equal(adminAuto.status, 200);
-    assert.equal((await adminAuto.json()).assignment.assignmentId, 'asg_auto');
-    assert.deepEqual(autoCalls[0].input, { requestId: 'req_1' });
-    assert.equal(autoCalls[0].actor.role, 'ADMIN');
-
-    const ngoAuto = await fetch(`${url}/api/admin/recommendations/req_1/auto-assign`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...ngoHeaders },
-      body: JSON.stringify({ ngoId: 'ngo_1' }),
-    });
-    assert.equal(ngoAuto.status, 200);
-    assert.deepEqual(autoCalls[1].input, { requestId: 'req_1', ngoId: 'ngo_1' });
-    assert.equal(autoCalls[1].actor.role, 'NGO');
   } finally {
     server.close();
   }

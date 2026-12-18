@@ -239,62 +239,14 @@ async function main() {
   assert(!finalBoard.claimedPickups.some((item) => item.assignmentId === assignment.assignmentId), 'delivered pickup still active');
   assertSafeBoard(finalBoard);
 
-  console.log('9) Admin auto-assigns the next request and cancellation releases the reservation');
-  const createdAuto = await req('POST', '/relief/requests', {
-    region,
-    assistanceType: category,
-    quantity: 3,
-    urgency: 'HIGH',
-    description: 'Blanket Run auto-assign E2E request',
-    latitude,
-    longitude,
-  }, cTok);
-  const autoRequestId = createdAuto.request.requestId;
-  let autoDetail = null;
-  for (let i = 0; i < 40; i += 1) {
-    await sleep(1500);
-    autoDetail = await req('GET', `/relief/requests/${autoRequestId}`, undefined, cTok);
-    if (autoDetail.request.status === 'PENDING_APPROVAL') break;
-  }
-  assert(autoDetail.request.status === 'PENDING_APPROVAL', `expected second PENDING_APPROVAL, got ${autoDetail.request.status}`);
-
-  await expectError('POST', `/admin/recommendations/${autoRequestId}/auto-assign`, {}, cTok, 403, 'FORBIDDEN');
-  const autoResult = await req('POST', `/admin/recommendations/${autoRequestId}/auto-assign`, {}, aTok);
-  assert(autoResult.assignment?.status === 'ASSIGNED', 'auto-assign did not create ASSIGNED assignment');
-  assert(autoResult.assignment.ngoId === ngoId, 'auto-assign NGO mismatch');
-  assert(autoResult.assignment.volunteerId === volunteerId, 'auto-assign volunteer mismatch');
-  assert(autoResult.selection?.ngoId === ngoId, 'auto-assign selection NGO missing');
-  assert(autoResult.selection?.volunteerId === volunteerId, 'auto-assign selection volunteer missing');
-
-  const afterAuto = await req('GET', `/relief/blanket-run?region=${encodeURIComponent(region)}&category=${category}`, undefined, vTok);
-  assert(afterAuto.viewer.canClaim === false, 'volunteer with an active reservation should not be able to claim');
-  assert(afterAuto.viewer.claimBlockedReason === 'VOLUNTEER_ALREADY_ASSIGNED', 'reserved volunteer should be blocked from claims');
-  assert(afterAuto.claimedPickups.some((item) => item.assignmentId === autoResult.assignment.assignmentId), 'auto-assigned pickup missing from board');
-  assert(stockFor(afterAuto, region, category).available === 19, 'auto-assign should reserve stock');
-  assert(stockFor(afterAuto, region, category).reserved === 3, 'auto-assign reserved stock should be 3');
-  assertSafeBoard(afterAuto);
-  await expectError('POST', `/admin/recommendations/${autoRequestId}/auto-assign`, {}, aTok, 409, 'INVALID_STATE');
-
-  const cancelled = await req('PATCH', `/relief/assignments/${autoResult.assignment.assignmentId}/status`, { status: 'CANCELLED' }, vTok);
-  assert(cancelled.assignment.status === 'CANCELLED', 'auto-assigned assignment did not cancel');
-  const afterCancel = await req('GET', `/relief/blanket-run?region=${encodeURIComponent(region)}&category=${category}`, undefined, vTok);
-  assert(afterCancel.viewer.canClaim === true, 'cancelled reservation should release the volunteer');
-  assert(!afterCancel.claimedPickups.some((item) => item.assignmentId === autoResult.assignment.assignmentId), 'cancelled pickup still active');
-  assert(stockFor(afterCancel, region, category).available === 22, 'cancel should restore available stock');
-  assert(stockFor(afterCancel, region, category).reserved === 0, 'cancel should clear reserved stock');
-  assertSafeBoard(afterCancel);
-
-  console.log('10) Admin audit trail present');
+  console.log('9) Admin audit trail present');
   const logs = await req('GET', `/admin/audit-logs?limit=100&entityId=${encodeURIComponent(requestId)}`, undefined, aTok);
   const actions = (logs.logs || []).map((log) => log.action);
   assert(actions.includes('REQUEST_OPENED_FOR_CLAIM'), 'missing REQUEST_OPENED_FOR_CLAIM audit');
   assert(actions.includes('REQUEST_OPEN_CLAIM_WITHDRAWN'), 'missing REQUEST_OPEN_CLAIM_WITHDRAWN audit');
   assert(actions.includes('REQUEST_CLAIMED'), 'missing REQUEST_CLAIMED audit');
-  const autoLogs = await req('GET', `/admin/audit-logs?limit=100&entityId=${encodeURIComponent(autoRequestId)}`, undefined, aTok);
-  const autoActions = (autoLogs.logs || []).map((log) => log.action);
-  assert(autoActions.includes('REQUEST_AUTO_ASSIGNED'), 'missing REQUEST_AUTO_ASSIGNED audit');
 
-  console.log(`  requestId=${requestId} autoRequestId=${autoRequestId} assignmentId=${assignment.assignmentId} ngoId=${ngoId} volunteerId=${volunteerId}`);
+  console.log(`  requestId=${requestId} assignmentId=${assignment.assignmentId} ngoId=${ngoId} volunteerId=${volunteerId}`);
   console.log('E2E BLANKET RUN PASSED');
 }
 

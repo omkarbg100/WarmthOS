@@ -18,14 +18,6 @@ export default function Approvals() {
       qc.invalidateQueries({ queryKey: ['overview'] });
     },
   });
-  const auto = useMutation({
-    mutationFn: async (p) => (await api.post(`/admin/recommendations/${p.requestId}/auto-assign`, {})).data,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pending-reqs'] });
-      qc.invalidateQueries({ queryKey: ['blanket-run'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
-    },
-  });
   const open = useMutation({
     mutationFn: async (p) => api.post(`/admin/recommendations/${p.requestId}/open-for-claim`, { ngoId: p.ngoId }),
     onSuccess: () => {
@@ -38,19 +30,18 @@ export default function Approvals() {
     mutationFn: async ({ requestId, reason }) => api.post(`/admin/recommendations/${requestId}/reject`, { requestId, reason }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pending-reqs'] }),
   });
-  const error = auto.error || open.error || approve.error || reject.error;
+  const error = open.error || approve.error || reject.error;
   const details = errorDetails(error);
-  const busy = auto.isPending || open.isPending || approve.isPending || reject.isPending;
+  const busy = open.isPending || approve.isPending || reject.isPending;
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Human approval queue</h1>
-      <p className="text-sm text-slate-400">Approve with the nearest eligible NGO and available volunteer, assign manually, or open an approved-matching bundle for volunteers to claim on the live Blanket Run board.</p>
+      <p className="text-sm text-slate-400">Approve and assign directly, or open an approved-matching bundle for volunteers to claim on the live Blanket Run board.</p>
       <div className="space-y-3">
         {(q.data || []).map((r) => (
           <Row
             key={r.requestId}
             r={r}
-            onAuto={(p) => auto.mutate(p)}
             onApprove={(p) => approve.mutate(p)}
             onOpen={(p) => open.mutate(p)}
             onReject={(p) => reject.mutate(p)}
@@ -62,18 +53,17 @@ export default function Approvals() {
       {error && (
         <div className="card text-rose-400">
           <p>{error.message}</p>
-          {details && <ul className="mt-2 space-y-1 text-sm">{details.map((d) => <li key={d.name}>[{d.passed === false ? 'FAILED' : 'ok'}] {d.name}: {d.reason || d.detail || (d.passed ? 'passed' : 'failed')}</li>)}</ul>}
+          {details && <ul className="mt-2 space-y-1 text-sm">{details.map((d) => <li key={d.name}>[{d.passed === false ? 'FAILED' : 'ok'}] {d.name}: {d.reason || (d.passed ? 'passed' : 'failed')}</li>)}</ul>}
         </div>
       )}
       {open.isSuccess && <p className="text-emerald-400">Opened for claim. Reserved stock is waiting on the Blanket Run board.</p>}
-      {auto.isSuccess && <p className="text-emerald-400">Auto-assigned to {auto.data?.selection?.volunteerName || 'the nearest volunteer'} via {auto.data?.selection?.ngoName || 'the nearest NGO'}{auto.data?.selection?.volunteerDistanceKm != null ? ` (${auto.data.selection.volunteerDistanceKm} km to pickup)` : ''}.</p>}
-      {approve.isSuccess && <p className="text-emerald-400">Approved and assigned manually.</p>}
+      {approve.isSuccess && <p className="text-emerald-400">Approved and assigned.</p>}
       {reject.isSuccess && <p className="text-emerald-400">Request rejected.</p>}
     </div>
   );
 }
 
-function Row({ r, onAuto, onApprove, onOpen, onReject, busy }) {
+function Row({ r, onApprove, onOpen, onReject, busy }) {
   const ranked = r.aiRecommendation?.rankedNgoIds || [];
   const volunteers = r.aiRecommendation?.candidateVolunteers || [];
   const [ngoId,setNgoId]=useState(ranked[0] || '');
@@ -104,8 +94,7 @@ function Row({ r, onAuto, onApprove, onOpen, onReject, busy }) {
         )}
         <input className="input" placeholder="Volunteer name (optional)" value={volunteerName} onChange={e=>setVolunteerName(e.target.value)} />
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-primary" disabled={busy} onClick={() => onAuto({ requestId: r.requestId })}>Approve &amp; auto-assign</button>
-          <button type="button" className="btn-secondary" disabled={busy || !ngoId || !volunteerId} onClick={() => onApprove({ requestId: r.requestId, ngoId, volunteerId, volunteerName: volunteerName || undefined })}>Assign manually</button>
+          <button type="button" className="btn-primary" disabled={busy || !ngoId || !volunteerId} onClick={() => onApprove({ requestId: r.requestId, ngoId, volunteerId, volunteerName: volunteerName || undefined })}>Approve</button>
           <button type="button" className="btn-secondary" disabled={busy || !ngoId} onClick={() => onOpen({ requestId: r.requestId, ngoId })}>Open for claim</button>
           <button type="button" className="btn-secondary" disabled={busy} onClick={() => onReject({ requestId: r.requestId, reason })}>Reject</button>
         </div>

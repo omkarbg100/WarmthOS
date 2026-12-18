@@ -6,8 +6,6 @@ __pycache__/
 *.pyc
 *.pyo
 
-docs/intro/
-
 # Single root environment file
 .env
 .env.local
