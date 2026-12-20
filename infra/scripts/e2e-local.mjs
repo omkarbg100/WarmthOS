@@ -17,8 +17,10 @@ async function main() {
   let aTok = process.env.ADMIN_ACCESS_TOKEN || '';
   if (!aTok && (process.env.APP_ENV || 'local') !== 'aws') {
     const { signLocalJwt } = await import('../../backend/api/lib/jwt.js');
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) throw new Error('JWT_SECRET is required for local E2E (run with --env-file=.env)');
     aTok = await signLocalJwt(
-      { jwtSecret: process.env.JWT_SECRET || '<local-jwt-secret>', jwtExpiresIn: '1h' },
+      { jwtSecret, jwtExpiresIn: '1h' },
       { userId: 'admin_e2e', role: 'ADMIN', email: `admin_${Date.now()}@test.local` },
     );
   }

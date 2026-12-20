@@ -71,9 +71,11 @@ async function adminToken() {
     throw new Error('ADMIN_ACCESS_TOKEN is required when APP_ENV=aws');
   }
   const { signLocalJwt } = await import('../../backend/api/lib/jwt.js');
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!jwtSecret) throw new Error('JWT_SECRET is required for local E2E (run with --env-file=.env)');
   return signLocalJwt(
     {
-      jwtSecret: process.env.JWT_SECRET || '<local-jwt-secret>',
+      jwtSecret,
       jwtExpiresIn: '1h',
     },
     {

@@ -45,9 +45,8 @@ export function loadConfig(overrides = {}) {
     awsRegion: overrides.awsRegion || process.env.AWS_REGION || 'us-east-1',
     awsEndpoint: overrides.awsEndpoint ?? (isLocal ? process.env.AWS_ENDPOINT_URL || 'http://localhost:4566' : undefined),
     s3PublicEndpoint: overrides.s3PublicEndpoint ?? (isLocal ? process.env.S3_PUBLIC_ENDPOINT || process.env.AWS_ENDPOINT_URL || 'http://localhost:4566' : undefined),
-    internalServiceSecret:
-      overrides.internalServiceSecret || process.env.INTERNAL_SERVICE_SECRET || (isLocal ? '<local-internal-secret>' : ''),
-    jwtSecret: overrides.jwtSecret || process.env.JWT_SECRET || (isLocal ? '<local-jwt-secret>' : ''),
+    internalServiceSecret: overrides.internalServiceSecret || process.env.INTERNAL_SERVICE_SECRET || '',
+    jwtSecret: overrides.jwtSecret || process.env.JWT_SECRET || '',
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '12h',
     jwtIssuer: process.env.JWT_ISSUER || 'warmthos-local',
     jwtAudience: process.env.JWT_AUDIENCE || 'warmthos-api',

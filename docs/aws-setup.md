@@ -32,8 +32,9 @@ networking and health changes rechecked on 2026-12-19.
 | Demo accounts | `demo.citizen@example.com`, `demo.ngo@example.com`, `demo.volunteer@example.com`, `demo.admin@example.com` |
 | Seeded data | 12 verified NGOs, 19 volunteer profiles, 39 inventory rows, 7 relief requests, 4 user rows |
 
-The deployed Cognito demo accounts are confirmed and email-verified, and their
-passwords match the documented demo passwords in Section 3. Verification passed
+The deployed Cognito demo accounts are confirmed and email-verified; their
+passwords are supplied through GitHub Actions secrets and are not stored in the
+repository. Verification passed
 for `/`, `/login`, `/favicon.svg`, JS/CSS assets, `/api/health/services`, CORS
 preflight, public shelters, Cognito login/sync for the demo roles, and
 `/api/admin/system/health` (API `UP`, AI reachable with mode and environment).

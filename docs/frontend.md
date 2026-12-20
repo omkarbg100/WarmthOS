@@ -208,8 +208,9 @@ board); `/notifications` is protected for all authenticated roles.
   accounts only. In AWS mode the accounts must exist in Cognito.
 - Deployed AWS demo emails: `demo.citizen@example.com`,
   `demo.ngo@example.com`, `demo.volunteer@example.com`, and
-  `demo.admin@example.com`. The confirmed Cognito accounts use the matching
-  demo passwords documented in [aws-setup.md](./aws-setup.md#3-prepare-demo-users).
+  `demo.admin@example.com`. The confirmed Cognito accounts use demo passwords
+  supplied through GitHub Actions secrets (see
+  [aws-setup.md](./aws-setup.md#3-prepare-demo-users)).
 
 ## Build & test
 ```bash

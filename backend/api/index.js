@@ -39,6 +39,9 @@ import { createNotificationRoutes } from './modules/notifications/routes/notific
 
 export function createApp(overrides = {}) {
   const config = loadConfig(overrides.config || {});
+  if (config.isLocal && (!config.jwtSecret || !config.internalServiceSecret)) {
+    throw new Error('JWT_SECRET and INTERNAL_SERVICE_SECRET must be set in .env for local mode');
+  }
   const logger = overrides.logger || createLogger(config.serviceName);
   const ddb = overrides.ddb || createDocumentClient(config);
   const s3 = overrides.s3 || createS3Client(config);

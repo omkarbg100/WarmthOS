@@ -19,7 +19,7 @@ echo "Configured S3 bucket $S3_BUCKET"
 
 aws_cmd secretsmanager create-secret \
   --name "warmthos/local/app-secrets" \
-  --secret-string '{"JWT_SECRET":"<local-jwt-secret>","INTERNAL_SERVICE_SECRET":"<local-internal-secret>"}' \
+  --secret-string "{\"JWT_SECRET\":\"${JWT_SECRET:-}\",\"INTERNAL_SERVICE_SECRET\":\"${INTERNAL_SERVICE_SECRET:-}\"}" \
   >/dev/null 2>&1 || true
 echo "Configured Secrets Manager secret warmthos/local/app-secrets"
 
@@ -90,8 +90,27 @@ create_table warmthos-processed-events \
   --attribute-definitions AttributeName=eventId,AttributeType=S \
   --key-schema AttributeName=eventId,KeyType=HASH
 
+hash_password() {
+  local password="$1"
+  local py
+  if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+  "$py" - "$password" <<'PY'
+import hashlib, os, sys
+password = sys.argv[1]
+salt = os.urandom(16).hex()
+digest = hashlib.scrypt(password.encode("utf-8"), salt=salt.encode("utf-8"), n=16384, r=8, p=1, dklen=64).hex()
+print(f"{salt}:{digest}")
+PY
+}
+
 seed_demo_user() {
-  local user_id="$1" email="$2" name="$3" role="$4" password_hash="$5" timestamp="$6" ngo_ids_json="${7:-[]}"
+  local user_id="$1" email="$2" name="$3" role="$4" password="$5" timestamp="$6" ngo_ids_json="${7:-[]}"
+  if [ -z "$password" ]; then
+    echo "Skipping local demo user $email (no password configured)"
+    return 0
+  fi
+  local password_hash
+  password_hash="$(hash_password "$password")"
   aws_cmd dynamodb put-item --table-name warmthos-users --item "{
     \"userId\":{\"S\":\"$user_id\"},
     \"email\":{\"S\":\"$email\"},
@@ -109,14 +128,14 @@ seed_demo_user() {
 
 DEMO_SEEDED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 seed_demo_user usr_demo_citizen demo.citizen@warmthos.local "Demo Citizen" CITIZEN \
-  "<password-hash>" "$DEMO_SEEDED_AT"
+  "${VITE_DEMO_CITIZEN_PASSWORD:-}" "$DEMO_SEEDED_AT"
 seed_demo_user usr_demo_ngo demo.ngo@warmthos.local "Demo NGO" NGO \
-  "<password-hash>" "$DEMO_SEEDED_AT" \
+  "${VITE_DEMO_NGO_PASSWORD:-}" "$DEMO_SEEDED_AT" \
   '[{"S":"ngo_demo_delhi"}]'
 seed_demo_user usr_demo_volunteer demo.volunteer@warmthos.local "Demo Volunteer" VOLUNTEER \
-  "<password-hash>" "$DEMO_SEEDED_AT"
+  "${VITE_DEMO_VOLUNTEER_PASSWORD:-}" "$DEMO_SEEDED_AT"
 seed_demo_user usr_demo_admin demo.admin@warmthos.local "Demo Admin" ADMIN \
-  "<password-hash>" "$DEMO_SEEDED_AT"
+  "${VITE_DEMO_ADMIN_PASSWORD:-}" "$DEMO_SEEDED_AT"
 echo "Seeded local demo users"
 
 seed_demo_ngo() {

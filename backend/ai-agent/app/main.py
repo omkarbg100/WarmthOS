@@ -25,7 +25,7 @@ app.add_middleware(
 
 
 def verify_internal(x_internal_secret: str = Header(default="")) -> None:
-    if x_internal_secret != settings.internal_service_secret:
+    if not settings.internal_service_secret or x_internal_secret != settings.internal_service_secret:
         raise HTTPException(status_code=403, detail="Invalid internal secret")
 
 

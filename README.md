@@ -22,7 +22,7 @@ same API and AI-agent containers on ECS Fargate.
 
 ### Deployed AWS Environment
 
-WarmthOS is deployed on AWS in **ap-south-1**.
+WarmthOS is deployed on AWS in **ap-south-1**: **https://djs4qv79109ik.cloudfront.net**
 
 - Private S3 frontend bucket served through CloudFront with AWS WAF and Origin
   Access Control.
@@ -36,8 +36,8 @@ WarmthOS is deployed on AWS in **ap-south-1**.
   across Delhi, Noida, Mumbai, Bengaluru, Chennai, Kolkata, Hyderabad, Pune,
   and Jaipur.
 - Demo accounts: `demo.citizen@example.com`, `demo.ngo@example.com`,
-  `demo.volunteer@example.com`, and `demo.admin@example.com`; passwords are the
-  demo values in `.env.example`.
+  `demo.volunteer@example.com`, and `demo.admin@example.com`; passwords are
+  supplied through GitHub Actions secrets and are not stored in the repository.
 
 Known deployment notes: the CloudFront Free flat-rate plan is not subscribed
 (pay-as-you-go). Deployed tasks run `AI_MODE=bedrock`, and live stored

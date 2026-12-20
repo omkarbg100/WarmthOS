@@ -20,9 +20,7 @@ class Settings:
         self.bedrock_model_id = os.getenv(
             "BEDROCK_MODEL_ID", "global.amazon.nova-2-lite-v1:0"
         )
-        self.internal_service_secret = os.getenv(
-            "INTERNAL_SERVICE_SECRET", "<local-internal-secret>"
-        )
+        self.internal_service_secret = os.getenv("INTERNAL_SERVICE_SECRET", "")
         self.relief_service_url = os.getenv("RELIEF_SERVICE_URL", "http://localhost:3000")
         self.auth_service_url = os.getenv("AUTH_SERVICE_URL", "http://localhost:3000")
         self.enable_xray = os.getenv("ENABLE_XRAY", "false").lower() == "true"
