@@ -22,8 +22,7 @@ same API and AI-agent containers on ECS Fargate.
 
 ### Deployed AWS Environment
 
-WarmthOS is live at **https://<cloudfront-domain>** with the API at
-`https://<cloudfront-domain>/api` in **ap-south-1**.
+WarmthOS is deployed on AWS in **ap-south-1**.
 
 - Private S3 frontend bucket served through CloudFront with AWS WAF and Origin
   Access Control.
@@ -225,7 +224,6 @@ Hosts the React frontend build output (`frontend/dist`).
 
 Provides content delivery through AWS edge locations.
 
-- Live entry point: `https://<cloudfront-domain>`.
 - AWS WAF web ACL attached to the distribution.
 - Faster frontend loading.
 - Static asset caching.
