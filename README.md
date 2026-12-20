@@ -10,12 +10,42 @@ It uses AI agents to analyse requests, assess urgency, recommend resource alloca
 
 ### Current Runtime
 
-The current implementation uses four local containers: `frontend`, `api`,
-`ai-agent`, and `localstack` (DynamoDB, S3, Secrets Manager). The unified
-`backend/api` contains auth, relief, admin/audit, and notifications;
-`backend/ai-agent` remains a separate Python service. Redis, SQS/SNS,
-Step Functions, EventBridge, and the old gateway/workflow-runner services are
-no longer part of the running stack.
+The local implementation uses four containers: `frontend`, `api`, `ai-agent`,
+and `localstack` (DynamoDB, S3, Secrets Manager). The unified `backend/api`
+contains auth, relief, admin/audit, and notifications; `backend/ai-agent`
+remains a separate Python service. Redis, SQS/SNS, Step Functions,
+EventBridge, and the old gateway/workflow-runner services are no longer part
+of the running stack.
+
+The AWS deployment uses managed services instead of LocalStack and runs the
+same API and AI-agent containers on ECS Fargate.
+
+### Deployed AWS Environment
+
+WarmthOS is live at **https://<cloudfront-domain>** with the API at
+`https://<cloudfront-domain>/api` in **ap-south-1**.
+
+- Private S3 frontend bucket served through CloudFront with AWS WAF and Origin
+  Access Control.
+- `warmthos-api` and `warmthos-ai-agent` on ECS Fargate behind an Application
+  Load Balancer (one healthy task per service). The ALB accepts TCP 80 only
+  from CloudFront's origin-facing prefix list, and service-to-service calls
+  use Cloud Map private DNS in `warmthos-aws.local`.
+- Cognito authentication, DynamoDB tables, S3 storage, Amazon Location,
+  Secrets Manager, ECR, and CloudWatch.
+- Seeded demo data: 12 verified NGOs, 19 volunteer profiles, and inventory
+  across Delhi, Noida, Mumbai, Bengaluru, Chennai, Kolkata, Hyderabad, Pune,
+  and Jaipur.
+- Demo accounts: `demo.citizen@example.com`, `demo.ngo@example.com`,
+  `demo.volunteer@example.com`, and `demo.admin@example.com`; passwords are the
+  demo values in `.env.example`.
+
+Known deployment notes: the CloudFront Free flat-rate plan is not subscribed
+(pay-as-you-go). Deployed tasks run `AI_MODE=bedrock`, and live stored
+recommendations contain output from `global.amazon.nova-2-lite-v1:0`; Bedrock
+errors or throttling fall back to deterministic grounded output. Releases are
+deployed by `.github/workflows/deploy.yml` on pushes to `main` or manual
+dispatch; Terraform apply is run separately.
 
 ### Key Features
 
@@ -51,10 +81,13 @@ Full documentation lives in [`docs/`](./docs/README.md):
 | [docs/testing.md](./docs/testing.md) | Test commands, coverage, E2E, verification log |
 | [docs/remaining-work.md](./docs/remaining-work.md) | **What is remaining**, checklist audit, known gaps, bugs fixed |
 
-**LLM:** currently `AI_MODE=mock` (no LLM called); when `AI_MODE=bedrock`,
-**Amazon Bedrock Amazon Nova 2 Lite** `global.amazon.nova-2-lite-v1:0`
-(`BEDROCK_MODEL_ID`, region `AWS_REGION`; Strands Agents SDK; read-only
-tools; human approval + backend re-validation). See
+**LLM:** local development defaults to `AI_MODE=mock` (no LLM call). The
+deployed ECS tasks set `AI_MODE=bedrock` with **Amazon Bedrock Amazon Nova 2
+Lite** `global.amazon.nova-2-lite-v1:0` (`BEDROCK_MODEL_ID`, region
+`AWS_REGION`; Strands Agents SDK; read-only tools; human approval + backend
+re-validation). Stored live recommendations show model outputs from that
+inference profile; if a Bedrock call fails or is throttled, the agent returns
+the grounded deterministic fallback (`model="mock-fallback"`). See
 [docs/ai-agent.md](./docs/ai-agent.md).
 
 ---
@@ -87,9 +120,10 @@ tools; human approval + backend re-validation). See
 
 ## 3. System Architecture
 
-WarmthOS currently follows a small service architecture: one React frontend,
-one unified Node API, one Python AI agent, and LocalStack for local AWS
-services. External AWS deployments can place the same containers behind an
+WarmthOS follows a small service architecture: one React frontend, one
+unified Node API, and one Python AI agent. Local development uses LocalStack
+for AWS services; the deployed AWS environment uses managed services, with the
+frontend on S3/CloudFront and the API/AI agent on ECS Fargate behind an
 Application Load Balancer.
 
 ### Architecture Layers
@@ -98,51 +132,39 @@ Application Load Balancer.
 2. **Frontend and Identity Layer:** S3 + CloudFront, and Cognito.
 3. **Traffic Management Layer:** Application Load Balancer.
 4. **Application Layer:** unified Node API and Python AI agent.
-5. **AI Layer:** Strands Agents and Bedrock (mock locally).
+5. **AI Layer:** Strands Agents and Bedrock (mock locally; Nova 2 Lite in AWS with grounded fallback on failure).
 6. **Data Layer:** DynamoDB, S3, and Secrets Manager.
 7. **Security and Monitoring Layer:** IAM, Secrets Manager, CloudWatch, and X-Ray.
 
 ### Architecture Flow
 
 ```text
-                  USERS
-                    |
-                    v
-              REACT FRONTEND
-                    |
-       ALB (AWS) / nginx (local)
-                    |
-                    v
-           UNIFIED API (Node.js, :3000)
-           - auth/profile + relief + admin/audit + notifications modules
-           - identity verification, validation, rate limiting
-                    |
-       +------------+-------------------+
-       |                                |
-       v                                v
-  DYNAMODB / S3 /              AI AGENT (Python, :3003)
-  SECRETS MANAGER /                    |
-  AMAZON LOCATION                      v
-                           AMAZON BEDROCK (AWS) /
-                           DETERMINISTIC MOCK (local)
-                                   |
-                                   v
-                         AI RECOMMENDATIONS
-                                   |
-                                   v
-                          BACKEND VALIDATION
-                                   |
-                                   v
-                           HUMAN APPROVAL
-                                   |
-                                   v
-                         RELIEF ASSIGNMENT
-                                   |
-                                   v
-                    IN-PROCESS NOTIFICATION ROUTING
-                                   |
-                                   v
-                              IN-APP INBOX
+USERS
+  │ HTTPS
+  ▼
+CLOUDFRONT + AWS WAF
+  ├── /* ──────► private S3 frontend (OAC)
+  └── /api/* ──► ALB (HTTP 80, CloudFront prefix-list ingress only)
+                    ├── default /api/* ──► UNIFIED API (:3000)
+                    └── /api/ai/* ──────► AI AGENT (:3003)
+
+UNIFIED API (:3000)
+  ├── DynamoDB · S3 · Secrets Manager · Amazon Location
+  ├── in-process AI dispatch ──► AI AGENT via Cloud Map (ai-agent.warmthos-aws.local:3003)
+  │       └── Bedrock Nova 2 Lite (global.amazon.nova-2-lite-v1:0; fallback on failure)
+  │           / deterministic mock (local)
+  ├── in-process notifications ──► in-app inbox
+  └── AI recommendations
+          ▼
+      backend validation
+          ▼
+      human approval
+          ▼
+      relief assignment
+          ▼
+      in-process notification routing
+          ▼
+      in-app inbox
 ```
 
 ---
@@ -194,13 +216,17 @@ The AI agent provides recommendations. Backend business rules and authorised hum
 Hosts the React frontend build output (`frontend/dist`).
 
 - Private frontend bucket with public access blocked.
-- Uploaded by the GitHub Actions deployment workflow.
+- Uploaded by the GitHub Actions deployment workflow (or a manual
+  `aws s3 sync`); the resume object previously preserved in the bucket has
+  been removed, so `--delete` manages only frontend assets.
 - Served through CloudFront using Origin Access Control.
 
 ### 5.2 Amazon CloudFront
 
 Provides content delivery through AWS edge locations.
 
+- Live entry point: `https://<cloudfront-domain>`.
+- AWS WAF web ACL attached to the distribution.
 - Faster frontend loading.
 - Static asset caching.
 - Default HTTPS delivery without a custom domain.
@@ -223,7 +249,13 @@ The frontend uses the AWS Amplify SDK to communicate with Cognito.
 
 Acts as the entry point for backend traffic from CloudFront.
 
-- Receives HTTP traffic from CloudFront (HTTPS terminates at CloudFront).
+- Internet-facing ALB in the public subnets whose security group allows TCP 80
+  only from CloudFront's origin-facing managed prefix list; ECS tasks remain
+  in private subnets.
+- Receives HTTP traffic from CloudFront (HTTPS terminates at CloudFront); the
+  ALB DNS name is not a public entry point.
+- ECS services register in Cloud Map private DNS
+  (`api.warmthos-aws.local`, `ai-agent.warmthos-aws.local`) for internal calls.
 - Routes `/api/*` traffic to the unified API service.
 - Routes `/api/ai/*` traffic to the AI agent.
 - Performs health checks.
@@ -288,6 +320,10 @@ Used for:
 - Prioritisation recommendations.
 - Resource allocation planning.
 
+Deployed tasks use `AI_MODE=bedrock`; live stored recommendations contain
+model-generated output from `global.amazon.nova-2-lite-v1:0`. If Bedrock
+throttles or errors, the AI agent returns its grounded deterministic fallback.
+
 ### 5.11 Amazon Location Service
 
 Provides location-related functionality.
@@ -330,8 +366,8 @@ The citizen submits a relief request containing:
 
 ### Step 3: API Routing
 
-The frontend sends the request to the Application Load Balancer in AWS or to
-nginx locally.
+The frontend sends `/api/*` requests to CloudFront, which forwards them to the
+Application Load Balancer; locally the request goes through nginx.
 
 The ALB/nginx forwards `/api/*` to the unified API service.
 
@@ -350,7 +386,8 @@ continues with other work; no queue or Step Functions execution is involved.
 
 ### Step 6: AI Analysis
 
-The AI Agent uses Amazon Bedrock (or the deterministic mock locally) to:
+The AI Agent uses Amazon Bedrock (`global.amazon.nova-2-lite-v1:0`) in AWS or
+the deterministic mock locally, with grounded fallback on Bedrock failure, to:
 
 - Understand the request.
 - Classify the assistance required.
@@ -428,7 +465,8 @@ Security is implemented at multiple levels.
 - Application roles control application-level permissions.
 - IAM task roles provide service-specific AWS permissions.
 - Secrets Manager stores sensitive credentials.
-- S3 access is restricted.
+- AWS WAF filters traffic at CloudFront.
+- S3 access is restricted; the frontend is private behind OAC.
 - Backend validation prevents unauthorised assignments.
 - Administrative actions are recorded for auditing.
 
@@ -436,12 +474,15 @@ Security is implemented at multiple levels.
 
 ## 9. Deployment Architecture
 
-The unified API and AI agent are containerised independently.
+The unified API and AI agent are containerised independently. Releases are
+built, pushed to ECR, rolled out to ECS, and deployed to S3/CloudFront by the
+GitHub Actions workflow `.github/workflows/deploy.yml`; Terraform apply is
+still run separately.
 
-Deployment flow:
+Backend deployment flow:
 
 ```text
-GitHub Repository
+Source / GitHub
        |
        v
 Docker Build
@@ -450,28 +491,29 @@ Docker Build
 Amazon ECR
        |
        v
-Amazon ECS Fargate
+Amazon ECS Fargate (warmthos-api, warmthos-ai-agent)
        |
        v
 Running API + AI Agent
 ```
 
-Frontend deployment:
+Frontend deployment flow:
 
 ```text
-GitHub Repository
+Source / GitHub
        |
        v
 Vite Production Build
        |
        v
-Amazon S3 Frontend Bucket
+Private Amazon S3 Frontend Bucket
        |
        v
-Amazon CloudFront (HTTPS)
+CloudFront + AWS WAF (HTTPS)
        |
-       v
-React Application + /api/* -> ALB
+       +--> React SPA (SPA fallback)
+       |
+       +--> /api/* --> ALB --> ECS API / AI Agent
 ```
 
 ---

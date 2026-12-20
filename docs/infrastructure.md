@@ -28,28 +28,60 @@ cd infra/terraform
 terraform init
 terraform fmt -check
 terraform validate
-terraform plan -out tfplan
+terraform plan -var="aws_region=ap-south-1" \
+  -var="internal_service_secret=<strong-random-secret>" -out tfplan
 terraform apply tfplan
 ```
 
 Variables: `project` (`warmthos`), `environment` (`aws`),
-`aws_region` (`us-east-1`), and `internal_service_secret` (sensitive; set a
-real random value for deployment).
+`aws_region` (Terraform default `us-east-1`; the deployed stack uses
+`ap-south-1`, so pass `-var="aws_region=ap-south-1"`), and
+`internal_service_secret` (sensitive; set a real random value for deployment).
+
+### Current deployed resources (verified 2026-12-19)
+
+The Terraform configuration was applied locally with `AWS_PROFILE=warmthos`:
+
+| Output / resource | Current value |
+|---|---|
+| Region | `ap-south-1` |
+| Live frontend | `https://<cloudfront-domain>` |
+| API base | `https://<cloudfront-domain>/api` |
+| CloudFront distribution | `<cloudfront-distribution-id>` (WAF `warmthos-aws-frontend` attached) |
+| ALB DNS | Private to CloudFront (not published; use `terraform output -raw alb_dns_name` locally) |
+| ECS cluster / services | `warmthos-aws` / `warmthos-api`, `warmthos-ai-agent` (1/1 each) |
+| Cloud Map | Private namespace `warmthos-aws.local`; `api.warmthos-aws.local:3000`, `ai-agent.warmthos-aws.local:3003` |
+| ECR images | `warmthos-api` and `warmthos-ai-agent`; ECS task definitions use `:latest`, and the workflow also pushes commit-tagged images |
+| Cognito | pool `<cognito-user-pool-id>`, client `<cognito-app-client-id>` |
+| Demo data | 12 NGOs, 19 volunteers, 39 inventory rows, 7 relief requests, 4 users |
+
+Operational state: CloudFront serves the SPA and `/api/*` to the ALB; WAF is
+active; the ALB accepts TCP 80 only from CloudFront's origin-facing prefix
+list; both ECS services are stable, registered in Cloud Map, and ALB targets
+are healthy. The CloudFront Free flat-rate plan is not subscribed. Deployed
+tasks run `AI_MODE=bedrock`, and stored recommendations show model
+`global.amazon.nova-2-lite-v1:0`; the grounded `mock-fallback` is used only on
+Bedrock errors or throttling.
 
 ### Provisioned resources
 
-- **Networking:** VPC, public/private subnets in two AZs, internet gateway,
-  one NAT gateway, ALB security group, and ECS security group.
+- **Networking:** VPC with DNS support and hostnames enabled, public/private
+  subnets in two AZs, internet gateway, one NAT gateway, ALB security group
+  (TCP 80 ingress only from CloudFront's managed origin-facing prefix list),
+  and ECS security group.
 - **Load balancing:** Application Load Balancer (`aws_lb.this`) with HTTP
   listener on port 80, target groups for `api` (`/health`) and `ai-agent`
   (`/health`), default route to `api`, and listener rule `/api/ai` +
   `/api/ai/*` to `ai-agent`.
+- **Service discovery:** Cloud Map private DNS namespace `warmthos-aws.local`
+  with services `api` and `ai-agent`; ECS services register task instances and
+  use Cloud Map names for internal URLs.
 - **Compute:** ECS Fargate cluster `warmthos-aws`; two services and task
   definitions (`api`, `ai-agent`); CloudWatch log groups
   `/warmthos/aws/api` and `/warmthos/aws/ai-agent`. Task definitions set
   `APP_ENV=aws`, `NODE_ENV=production`, `AUTH_MODE=aws`, `AI_MODE=bedrock`,
-  `CORS_ORIGIN`/`FRONTEND_URL` to the CloudFront URL, ALB service URLs, table
-  names, bucket name, Location resources, Cognito settings, and the
+  `CORS_ORIGIN`/`FRONTEND_URL` to the CloudFront URL, Cloud Map service URLs,
+  table names, bucket name, Location resources, Cognito settings, and the
   Bedrock model ID. `INTERNAL_SERVICE_SECRET` is injected from Secrets
   Manager via the task execution role.
 - **Registry:** ECR repositories `warmthos-api` and `warmthos-ai-agent`.
@@ -72,7 +104,7 @@ real random value for deployment).
   blocked, SSE-S3, versioning, and CORS for uploads.
 - **Identity & location:** Cognito user pool + web client; Amazon Location
   place index and route calculator.
-- **Secrets:** `warmthos/aws/app-secrets` stores
+- **Secrets:** `warmthos-aws/app-secrets` stores
   `INTERNAL_SERVICE_SECRET`; the ECS task execution role can read it.
 - **Monitoring:** `infra/monitoring/alarms.tf` creates ALB 5xx alarms and
   CloudWatch log metric filters/alarms for `ERROR` entries in the service log
@@ -117,16 +149,32 @@ real random value for deployment).
   correlation IDs.
 - Alarms: ALB target 5xx, ALB-generated 5xx, and error-log metric filters per
   service log group.
-- Health endpoints: `/health` for API and AI; `/api/health/services` for API
-  dependency status.
+- Health endpoints: `/health` for API and AI; `/api/health/services` for
+  public sanitized dependency status (no service URLs); and
+  `/api/admin/system/health` for the admin-only live AI probe reporting
+  reachability, mode, and environment without URLs.
 - X-Ray support exists in code behind `ENABLE_XRAY`; Terraform does not run
   an X-Ray daemon sidecar, so it is disabled by default.
-- Operational checks: API tests, AI tests, frontend build, local Docker
-  health checks, and E2E scripts.
+- Automated checks: API tests, AI tests, frontend build, local Docker health
+  checks, and E2E scripts.
+- Live deployment checks (2026-12-17, networking/health rechecked
+  2026-12-19): frontend `/`, `/login`, `/favicon.svg`, and hashed JS/CSS assets
+  returned 200 through CloudFront; `/api/health/services` returned 200; direct
+  ALB access timed out as expected; CORS preflight returned 204; public
+  shelters loaded; Cognito auth/sync worked for the demo accounts; ECS
+  services were steady at 1/1 and registered in Cloud Map; and
+  `/api/admin/system/health` reported API `UP` with the AI service reachable.
+- Current AI state: deployed tasks run `AI_MODE=bedrock`; live stored
+  recommendations show model `global.amazon.nova-2-lite-v1:0`. The grounded
+  `mock-fallback` is used only when Bedrock calls fail or throttle.
 
 ## 6. CI/CD (`.github/workflows/`)
 
 ### `deploy.yml`
+
+The workflow is configured with the repository secrets and variables below,
+including a dedicated least-privilege IAM user (`warmthos-github-deploy`).
+Terraform apply is still run separately from the workflow.
 
 - Trigger: push to `main`, or manual `workflow_dispatch`.
 - `test`: Node 20 API tests, Python 3.11 AI tests, frontend production build
@@ -134,13 +182,14 @@ real random value for deployment).
 - `terraform`: `terraform init -backend=false` and `terraform validate`.
 - `deploy`: configures AWS credentials, logs into ECR, builds/pushes
   `warmthos-api` and `warmthos-ai-agent` (`:$SHA` and `:latest`), updates both
-  ECS services and waits for stability, then builds the frontend and syncs
-  `frontend/dist` to S3 / invalidates CloudFront.
+  ECS services and waits for stability, then builds the frontend with
+  `VITE_API_BASE_URL`, syncs `frontend/dist` to S3 with `--delete`, and
+  invalidates CloudFront.
 
-Required GitHub secrets:
+Required GitHub secrets (the current stack's region is `ap-south-1`):
 
-- `AWS_REGION`, `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`,
-  `AWS_SECRET_ACCESS_KEY`
+- `AWS_REGION` (set to `ap-south-1` for this stack)
+- `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`
 - `ECS_CLUSTER` (`warmthos-aws`)
 - `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`
 - Optional demo passwords: `VITE_DEMO_CITIZEN_PASSWORD`,
@@ -154,8 +203,8 @@ Required GitHub variables:
 - Optional demo emails: `VITE_DEMO_CITIZEN_EMAIL`, `VITE_DEMO_NGO_EMAIL`,
   `VITE_DEMO_VOLUNTEER_EMAIL`, `VITE_DEMO_ADMIN_EMAIL`
 
-Terraform apply is intentionally run separately (manually) from this
-workflow. The workflow validates Terraform but does not apply it.
+Terraform apply is intentionally run separately from this workflow. The
+workflow validates Terraform but does not apply it.
 
 ### `deployment_docker.yml`
 

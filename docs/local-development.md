@@ -2,7 +2,10 @@
 
 > Current runtime: `frontend`, `api`, `ai-agent`, and `localstack` (DynamoDB,
 > S3, Secrets Manager). The former gateway, per-domain services, Redis, SQS,
-> Step Functions, and EventBridge are retired.
+> Step Functions, and EventBridge are retired. The deployed AWS environment
+> runs the same services against managed AWS instead of LocalStack; its live
+> URL, demo accounts, and current caveats are in
+> [aws-setup.md](./aws-setup.md).
 
 ## Prerequisites
 
@@ -22,25 +25,27 @@ cp .env.example .env          # local
 ```
 
 Single root `.env`. Local defaults are `APP_ENV=local`, `AI_MODE=mock`, and
-`VITE_AUTH_MODE=local`. **Do not commit real secrets.** A local `.env` with
-development placeholders is tracked in repository history; never add real keys.
+`VITE_AUTH_MODE=local`. **Do not commit real secrets.** `.env` is ignored;
+`.env.example` contains placeholders only.
 
 The `/login` page has a **Demo login** box with Citizen, NGO, Volunteer, and
 Admin buttons. Each button signs in with the matching credentials from the root
-`.env`:
+`.env`; set local-only demo passwords and generate the JWT/internal secrets
+before starting the stack (for example, `openssl rand -hex 32`):
 
 ```dotenv
 VITE_DEMO_CITIZEN_EMAIL=demo.citizen@warmthos.local
-VITE_DEMO_CITIZEN_PASSWORD=<demo-password>
+VITE_DEMO_CITIZEN_PASSWORD=
 VITE_DEMO_NGO_EMAIL=demo.ngo@warmthos.local
-VITE_DEMO_NGO_PASSWORD=<demo-password>
+VITE_DEMO_NGO_PASSWORD=
 VITE_DEMO_VOLUNTEER_EMAIL=demo.volunteer@warmthos.local
-VITE_DEMO_VOLUNTEER_PASSWORD=<demo-password>
+VITE_DEMO_VOLUNTEER_PASSWORD=
 VITE_DEMO_ADMIN_EMAIL=demo.admin@warmthos.local
-VITE_DEMO_ADMIN_PASSWORD=<demo-password>
+VITE_DEMO_ADMIN_PASSWORD=
 ```
 
-LocalStack seeds these users plus a deterministic Blanket Run demo:
+LocalStack hashes these local passwords at startup and seeds the users plus a
+deterministic Blanket Run demo:
 verified `ngo_demo_delhi` (owned by the demo NGO), demo volunteer profile
 `vol_usr_demo_volunteer`, demo inventory (`BLANKETS` 60, `CLOTHES` 40, `FOOD`
 80, `MEDICINES` 30, `SHELTER` 20), pending request `req_demo_blanket_run`, and
@@ -60,7 +65,8 @@ docker compose up -d --build --wait
 - **Unified API:** http://localhost:3000/api
 - **AI Agent:** http://localhost:3003/health
 - **API health:** http://localhost:3000/health and
-  http://localhost:3000/api/health/services
+  http://localhost:3000/api/health/services (public health omits service URLs;
+  admin `/api/admin/system/health` performs a live AI probe)
 - **LocalStack:** http://localhost:4566 (DynamoDB, S3, Secrets Manager)
 - **Logs:** `docker compose logs -f api ai-agent localstack frontend`
 - **Reset data:** `docker compose down -v` (reruns
@@ -146,7 +152,7 @@ infra/terraform/            AWS baseline (api + ai-agent behind ALB)
 docs/                       Project documentation
 ```
 
-Root `README.md`, `execute.md`, `docker-compose*.yml`, and `.env*` remain at
+Root `Readme.md`, `execute.md`, `docker-compose*.yml`, and `.env*` remain at
 the repository root.
 
 ## Troubleshooting

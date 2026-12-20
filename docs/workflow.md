@@ -1,6 +1,15 @@
 # Workflow Orchestration
 
-> Current runtime note: AI analysis and notifications are dispatched in-process by `backend/api`; the Step Functions, SQS, EventBridge, and workflow-runner details below are historical design notes.
+> **Current runtime note:** AI analysis and notifications are dispatched
+> in-process by `backend/api`. The deployed AWS stack runs only
+> `warmthos-api` and `warmthos-ai-agent` on ECS Fargate behind a
+> CloudFront-restricted ALB, with Cloud Map private DNS for internal calls and
+> CloudFront/WAF for the SPA; no workflow-runner ECS service, Step Functions
+> state machine, SQS queue, or EventBridge rule is deployed. The Step
+> Functions, SQS, EventBridge, and workflow-runner details below are
+> historical design notes. Current architecture:
+> [architecture.md](./architecture.md); deployed environment:
+> [aws-setup.md](./aws-setup.md).
 
 ## 1. Two runtime modes
 
@@ -198,20 +207,27 @@ can see each scan), while notifications remain windowed/deduplicated.
 
 **Request:** `SUBMITTED → PENDING_APPROVAL → [OPEN_FOR_CLAIM →] ASSIGNED →
 IN_TRANSIT → DELIVERED`; `REJECTED`, `CANCELLED`. `recommendationService.apply`
-`PENDING_APPROVAL`. `approvalService.approve` `ASSIGNED` directly, or
+`PENDING_APPROVAL`. Admin/NGO `autoDispatchService.autoAssign` ranks eligible
+NGOs/volunteers and retries atomic volunteer reservations; each attempt reuses
+`approvalService.approve`. `approvalService.approve` reserves stock, atomically
+reserves the volunteer, and moves the request `ASSIGNED` directly.
 `blanketRunService.openForClaim` reserves stock once and moves
 `PENDING_APPROVAL → OPEN_FOR_CLAIM` with an `openToken`.
 `blanketRunService.withdraw` moves an open bundle back to `PENDING_APPROVAL`
 and releases stock (restoring the open bundle if release fails).
-`blanketRunService.claim` atomically transitions `OPEN_FOR_CLAIM → ASSIGNED`
-for an available volunteer with a profile and creates the assignment.
+`blanketRunService.claim` atomically reserves the volunteer and transitions
+`OPEN_FOR_CLAIM → ASSIGNED` for an available volunteer with a profile, creates
+the assignment, and releases both reservations on failure.
 `assignmentService.updateStatus` `IN_TRANSIT`, `DELIVERED`; request
 `PICKED_UP` on assignment does not sync request `PICKED_UP`.
 **Assignment:** `ASSIGNED → PICKED_UP → IN_TRANSIT → DELIVERED`;
 `CANCELLED`. **Inventory:** reserve on direct approval or open-for-claim →
 (release on `CANCELLED` or withdraw) / (fulfill on `DELIVERED`);
 `availableQuantity` at `DELIVERED` unchanged (reservation converted);
-`RESERVED` stock not restored to `available`.
+`RESERVED` stock not restored to `available`. **Volunteer reservation:**
+stored as `reservedForRequestId`, `reservationId`, `reservedAt`; assignment
+stores `volunteerReservationId`; released on assignment failure, `DELIVERED`,
+and `CANCELLED`, and cleared by conditional reservation token matching.
 
 ## 7. Idempotency, retries, failures
 
@@ -236,7 +252,8 @@ for an available volunteer with a profile and creates the assignment.
 - `infra/scripts/e2e-blanket-run.mjs` — local Blanket Run live-board flow:
   board RBAC/safe DTOs, verified NGO open-for-claim, stock reservation and
   withdraw/reopen compensation, atomic volunteer claim, delivery/fulfillment,
-  and audit entries; prints `E2E BLANKET RUN PASSED`.
+  admin auto-assignment, reservation-aware claim blocking, cancellation
+  release, and audit entries; prints `E2E BLANKET RUN PASSED`.
 - `infra/scripts/e2e-local.mjs` — local full lifecycle; prints
   `E2E PASSED`.
 - `infra/scripts/e2e-test.mjs` — full E2E + S3 photo + proof + inventory

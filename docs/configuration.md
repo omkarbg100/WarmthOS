@@ -8,6 +8,11 @@ commit real secrets.
 
 `APP_ENV` is the main mode switch: `local` or `aws`.
 
+The current AWS deployment uses `APP_ENV=aws`, `AWS_REGION=ap-south-1`, and
+`https://<cloudfront-domain>` as the frontend/CORS origin (API base
+`https://<cloudfront-domain>/api`). See
+[aws-setup.md](./aws-setup.md) for deployed resource IDs and demo accounts.
+
 ## Mode and ports
 
 | Variable | Notes |
@@ -28,28 +33,36 @@ Inside containers the API listens on `PORT=3000` and the AI agent on
 | Variable | Local | AWS |
 |---|---|---|
 | `FRONTEND_URL` | `http://localhost:5173` | `https://<cloudfront-domain>` |
-| `AUTH_SERVICE_URL` | `http://localhost:3000` | `http://<alb-dns>` |
-| `RELIEF_SERVICE_URL` | `http://localhost:3000` | `http://<alb-dns>` |
-| `AI_SERVICE_URL` | `http://localhost:3003` | `http://<alb-dns>` |
+| `AUTH_SERVICE_URL` | `http://localhost:3000` | `http://api.warmthos-aws.local:3000` |
+| `RELIEF_SERVICE_URL` | `http://localhost:3000` | `http://api.warmthos-aws.local:3000` |
+| `AI_SERVICE_URL` | `http://localhost:3003` | `http://ai-agent.warmthos-aws.local:3003` |
 | `S3_PUBLIC_ENDPOINT` | `http://localhost:4566` | empty |
 | `CORS_ORIGIN` | `http://localhost:5173` | `https://<cloudfront-domain>` |
 
 Terraform sets `CORS_ORIGIN` and `FRONTEND_URL` to the CloudFront URL in ECS
-task definitions. Browser API calls go to
-`https://<cloudfront-domain>/api/*`, which CloudFront forwards to the ALB.
+task definitions, and internal service URLs to Cloud Map private DNS names.
+Browser API calls go to `https://<cloudfront-domain>/api/*`, which CloudFront
+forwards to the ALB. In the current deployment these are
+`https://<cloudfront-domain>` and
+`https://<cloudfront-domain>/api`; the ALB origin is private to
+CloudFront (not published; use `terraform output -raw alb_dns_name` locally).
 
 ## Security and auth
 
-- `JWT_SECRET`, `JWT_EXPIRES_IN=12h` — local HS256 authentication.
+- `JWT_SECRET`, `JWT_EXPIRES_IN=12h` — local HS256 authentication; required
+  locally and never committed. AWS mode uses Cognito instead.
 - `INTERNAL_SERVICE_SECRET` — required on internal API/AI calls via
-  `x-internal-secret`. In AWS it is injected from Secrets Manager.
+  `x-internal-secret`. Locally it comes from `.env`; in AWS it is injected from
+  Secrets Manager. No default value is embedded in code or Terraform.
 - `RATE_LIMIT_WINDOW_MS=60000`, `RATE_LIMIT_MAX_REQUESTS=120`.
 - Cognito (AWS): `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`,
   `COGNITO_ISSUER` (`https://cognito-idp.<region>.amazonaws.com/<pool>`),
   and `AUTH_MODE=aws`.
 - Frontend: `VITE_API_BASE_URL`, `VITE_AUTH_MODE=local|aws`,
   `VITE_AWS_REGION`, `VITE_COGNITO_USER_POOL_ID`,
-  `VITE_COGNITO_CLIENT_ID`.
+  `VITE_COGNITO_CLIENT_ID`. Current deployment: `VITE_AUTH_MODE=aws`,
+  `VITE_AWS_REGION=ap-south-1`, pool `<cognito-user-pool-id>`, client
+  `<cognito-app-client-id>`.
 
 ## Demo role login
 
@@ -69,9 +82,20 @@ Cognito sign-in through Amplify. For GitHub Actions deployments, set the
 email values as repository variables and passwords as repository secrets.
 Docker Compose passes these values as frontend build arguments.
 
+The deployed AWS demo identities are confirmed Cognito users
+`demo.citizen@example.com`, `demo.ngo@example.com`,
+`demo.volunteer@example.com`, and `demo.admin@example.com`. Their passwords are
+supplied through GitHub Actions secrets or a local `.env` and are not committed
+to the repository. See [aws-setup.md](./aws-setup.md#3-prepare-demo-users).
+Their roles are written to Cognito `custom:role` and synced into DynamoDB on
+first login.
+
 ## AI agent
 
 - `AI_MODE=mock|bedrock`; local default is `mock`, AWS default is `bedrock`.
+  The deployed tasks use `AI_MODE=bedrock`; live stored recommendations show
+  model `global.amazon.nova-2-lite-v1:0`. If Bedrock calls fail or throttle,
+  the service returns `mock-fallback` grounded responses.
 - `BEDROCK_MODEL_ID=global.amazon.nova-2-lite-v1:0` (Amazon Nova 2 Lite,
   global inference profile; no Anthropic first-time-use form required).
 - `AWS_REGION`, `AWS_ENDPOINT_URL` (LocalStack locally; empty on AWS),
@@ -121,6 +145,8 @@ Defaults match the Terraform table names (`warmthos-users`,
 - `PENDING_REQUEST_SLA_ALERT_WINDOW_MINUTES=60`
 - `UNCLAIMED_ASSIGNMENT_MINUTES=30`
 - `LIVE_BOARD_STALE_MINUTES=15` (Blanket Run board stale-age threshold)
+- `AUTO_DISPATCH_NGO_RADIUS_KM=100` (admin auto-assign search radius around the
+  request before NGO coverage and stock checks)
 - `EXPIRED_ASSIGNMENT_ALERT_WINDOW_MINUTES=60`
 - `LOW_INVENTORY_THRESHOLD=5`
 - `LOW_INVENTORY_ALERT_WINDOW_MINUTES=360`
@@ -134,11 +160,15 @@ multi-service design are no longer part of the runtime.
   `SECRETS_MANAGER_PREFIX=warmthos/local` are retained for local/reference
   configuration; Terraform creates `/warmthos/aws/api` and
   `/warmthos/aws/ai-agent` log groups.
-- GitHub Actions `deploy.yml` uses secrets `AWS_REGION`, `AWS_ACCOUNT_ID`,
-  `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`, `ECS_CLUSTER`,
-  `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`, plus demo passwords;
-  variables `VITE_API_BASE_URL`, `VITE_COGNITO_*`, and demo emails.
+- GitHub Actions `deploy.yml` uses secrets `AWS_REGION` (`ap-south-1` for the
+  current stack), `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`,
+  `ECS_CLUSTER`, `FRONTEND_S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID`, plus demo
+  passwords; variables `VITE_API_BASE_URL`, `VITE_COGNITO_*`, and demo emails.
+  The repository is configured with these values and a dedicated
+  least-privilege IAM user (`warmthos-github-deploy`); Terraform apply is
+  still run separately from the workflow.
 - Terraform outputs supply the CloudFront URL, frontend bucket, distribution
-  ID, API base URL, ECS/ECR details, and Cognito IDs.
+  ID, API base URL, ECS/ECR details, and Cognito IDs. Current live values are
+  recorded in [aws-setup.md](./aws-setup.md#0-current-deployed-environment).
 - The optional `deployment_docker.yml` workflow deploys Compose to a VPS over
   SSH and requires `DOCKER_*`/SSH secrets and a server `.env`.

@@ -4,15 +4,28 @@
 > architecture. The current runtime is `frontend + api + ai-agent +
 > localstack`; see [`architecture.md`](architecture.md) for current state.
 > Frontend password reset and email verification are explicitly out of scope.
+>
+> **Current deployment status (2026-12-19):** The AWS stack is live at
+> `https://<cloudfront-domain>` in `ap-south-1`. Terraform apply,
+> CloudFront/WAF, private S3 frontend, ECS Fargate services (1/1), Cloud Map
+> private DNS, CloudFront-only ALB ingress, ALB/Cognito auth, demo-data
+> seeding, health/CORS checks, and admin health have been verified against
+> real AWS. Deployed tasks run `AI_MODE=bedrock`, and live stored
+> recommendations show model `global.amazon.nova-2-lite-v1:0`; `mock-fallback`
+> is used only on Bedrock errors or throttling. See
+> [aws-setup.md](./aws-setup.md). Remaining current items are: the CloudFront
+> Free flat-rate plan is not subscribed; the GitHub Actions release path is
+> configured with repository secrets/variables and a dedicated IAM user;
+> optional production hardening (custom domain/TLS, secret rotation, broader
+> automated coverage) remains. The audit tables below describe the historical
+> local multi-service design.
 
-Honest inventory of what is **implemented & verified**, what is
-**implemented but unverified**, what is **incomplete**, and what is
-**not started**, reconciled against every checklist item in
-[`execute.md`](../execute.md). "Verified" here means run in this checkout
-locally in `APP_ENV=local` + `AI_MODE=mock` with all 28 unit/integration
-tests + frontend build + both E2E scripts + DLQ checks green, plus this
-session's additional checks. **Not verified** = needs real AWS / Bedrock /
-Cognito / Step Functions / Terraform / browser, or simply isn't tested.
+At the time of the original local audit, "verified" meant run in that checkout
+with `APP_ENV=local` + `AI_MODE=mock` with all 28 unit/integration tests +
+frontend build + both E2E scripts + DLQ checks green. "Not verified" meant
+needing real AWS / Bedrock / Cognito / Step Functions / Terraform / browser,
+or simply untested. The current AWS/Cognito/Terraform/frontend/Bedrock paths
+have since been verified as noted above.
 
 Fixes committed this session:
 
@@ -30,7 +43,7 @@ Fixes committed this session:
   regression test; `e2e-test` polling. *(S3 checksum found by E2E; inbox
   ordering found by code audit; presigned S3 uploads now verified E2E incl.
   NGO doc + request photo + proof + audit export.)*
-- - `docs/` created; root `README.md` docs links; **docs accuracy** edits.
+- - `docs/` created; root `Readme.md` docs links; **docs accuracy** edits.
 - `405f2b4` **fix(workflow,admin,relief): exactly-once human approval,
   idempotent scheduled checks, rich KPIs** — Admin approve with a `taskToken`
   now only sends `SendTaskSuccess` (no duplicate reserve); task tokens are
@@ -61,7 +74,7 @@ Fixes committed this session:
 
 | Item | Status | Notes / remaining |
 |---|---|---|
-| Single root `.env`, `.env.example`, `.env.aws.example`; `APP_ENV=local\|aws`; ports; service URLs; AWS; Cognito; Bedrock; Location; DynamoDB; S3; SQS/SNS; Step Functions; EventBridge; Redis; `INTERNAL_SERVICE_SECRET`; `VITE_*`; `BEDROCK_MODEL_ID`; `AI_MODE` | **DONE + verified local** | `.env.example` `AI_MODE=mock`, Bedrock id; `.env.aws.example` `AI_MODE=bedrock`. Root `.env` `APP_ENV=local`, `AI_MODE=mock`. **Remaining:** don't commit real secrets; `.env` *is currently tracked in repo history* with local placeholders — leave unstaged; rotate if any real key ever committed; `.gitignore` can't untrack. |
+| Single root `.env`, `.env.example`, `.env.aws.example`; `APP_ENV=local\|aws`; ports; service URLs; AWS; Cognito; Bedrock; Location; DynamoDB; S3; SQS/SNS; Step Functions; EventBridge; Redis; `INTERNAL_SERVICE_SECRET`; `VITE_*`; `BEDROCK_MODEL_ID`; `AI_MODE` | **DONE + verified local** | `.env.example` `AI_MODE=mock`, Bedrock id; `.env.aws.example` `AI_MODE=bedrock`. Root `.env` `APP_ENV=local`, `AI_MODE=mock`. **Remaining:** real secrets stay out of Git; `.env` is local-only and removed from the repository and its history (rotate any value that was ever real). |
 | Docker Compose full stack; LocalStack; Redis; 6 services + frontend; workflow runner | **DONE + verified** | `docker compose up -d --build`; 10 containers; `infra/localstack/init-aws.sh`. Checklist says 6; repo runs 7 backend services + frontend + infra in local. **Remaining:** LocalStack EventBridge rules + Step Functions auto-bootstrap; persistent volumes ok; production hardening. |
 | LocalStack DynamoDB tables + GSIs; S3 buckets; SQS + DLQ `maxReceiveCount=3`; SNS `warmthos-alerts` | **MOSTLY** | Tables + GSIs match; buckets; queues + DLQ; SNS topic. **Remaining:** `warmthos-processed-events`, `warmthos-inventory-history` confirm; local `region-status-index` vs app scan; eventbridge local; DLQ redrive verification. |
 
@@ -387,9 +400,8 @@ Fixes committed this session:
   **notification preferences application**; `PENDING_REQUEST_SLA` UI;
   `EXPIRED_ASSIGNMENT`.
 - **Production build:** `npm run build` **success**; manual vendor chunk
-  splitting removes the >500 kB warning; Docker nginx; Docker Compose
-  `frontend`. Remaining gzip/brotli; asset cache; `npm run lint`; tests;
-  `Suspense`; error boundary; accessibility; i18n; responsive polish.
+  splitting configured. Remaining gzip/brotli; asset cache; `npm run lint`;
+  tests; `Suspense`; error boundary; accessibility; i18n; responsive polish.
   **Docs name `docs/frontend.md`.**
 - **Checklist naming drift:** actual admin route `/admin/approvals`,
   `/admin/audit`, not `/admin/audit-logs`,`/admin/ngos/pending`.
@@ -413,8 +425,8 @@ Fixes committed this session:
   task-execution role granted `secretsmanager:GetSecretValue`.
   **Remaining:** secret rotation; `COGNITO_CLIENT_SECRET`; wire
   `BEDROCK_GUARDRAIL_*` from Secrets Manager if desired; **do not commit
-  `.env`; currently tracked placeholders in repo history**; scrub secrets
-  from git history if real secrets were ever committed.
+  `.env`; it is local-only and removed from tracked history**; rotate values
+  if any real secret was ever committed.
 - **Monitoring:** CloudWatch logs + JSON + correlation; DLQ alarm;
   ALB 5xx; Step Functions; error logs; X-Ray optional; EventBridge;
   `GET /health`. **Definitions + verify logs. Remaining:** real
@@ -456,7 +468,7 @@ Fixes committed this session:
 - **Step checklist `execute.md`** original checkboxes Steps 2–11 remain
   `[ ]` in source though implementations largely exist; this document
   reconciles. **Update `execute.md` checkboxes** for accuracy; don't mark
-  remaining gaps as done. **Create `docs/` + update `README.md`.**
+  remaining gaps as done. **Create `docs/` + update `Readme.md`.**
 
 ---
 
@@ -483,10 +495,12 @@ still pending**):
 - **CI** Terraform `validate` job; `workflow-runner` build/deploy; env examples
   updated with trigger/guardrail/window/TTL vars.
 
-Still open: **P0 #4** real-AWS verification (Cognito, Bedrock model access,
-Step Functions, EventBridge, SQS/S3/Location, ECS); LocalStack Step
-Functions/EventBridge parity; secret rotation + git-history scrub; HTTPS/ACM +
-CloudFront/Amplify; ElastiCache Terraform; broader lint/coverage/scans.
+Verified against real AWS for the current simplified runtime: CloudFront/WAF
+and S3 frontend, ALB/ECS, CloudFront-only ALB ingress, Cloud Map private DNS,
+Cognito auth/sync, Location/route, DynamoDB/S3/Secrets Manager, and Bedrock
+Nova 2 Lite inference. Still open: LocalStack Step Functions/EventBridge
+parity; CloudFront flat-rate subscription; custom domain/ACM; broader
+lint/coverage/scans; and remaining production hardening.
 
 ### P0 — correctness / production blockers
 1. ~~**AWS SQS→Step Functions trigger**~~ **RESOLVED** —
@@ -496,11 +510,13 @@ CloudFront/Amplify; ElastiCache Terraform; broader lint/coverage/scans.
 2. ~~**SendTaskFailure on approval failure when `taskToken`**~~ **RESOLVED.**
 3. ~~**Scheduled-check idempotency / re-alert**~~ **RESOLVED** — windowed
    `eventId`s + processed-event TTL.
-4. **Real AWS verification** — Cognito, Bedrock Claude 3.5 Sonnet,
-   Step Functions, EventBridge, SQS, S3, Location, ECS; Bedrock
-   model access; `AI_MODE=bedrock`; `APP_ENV=aws`. **OPEN.**
-5. **Secrets** — ECS Secrets Manager injection **DONE**; don't commit
-   `.env`; rotate + scrub git history; no `*` IAM (Bedrock scoped). **PARTIAL.**
+4. **Real AWS verification (current simplified runtime)** — Cognito,
+   Bedrock Nova 2 Lite, S3, Location, ECS, CloudFront/WAF, Cloud Map;
+   `AI_MODE=bedrock`; `APP_ENV=aws`. **RESOLVED** (historical multi-service
+   Step Functions/EventBridge/SQS paths were retired).
+5. **Secrets** — ECS Secrets Manager injection **DONE**; `.env` is
+   local-only and removed from repository history; Bedrock IAM scoped off `*`;
+   rotate any value that may have been real. **DONE for current runtime.**
 6. **Production DynamoDB/S3 hardening** — SSE + PITR + public-access-block +
    versioning + TTL **DONE**; still open: KMS customer-managed keys,
    `force_destroy=false`, `Scan` cost, content validation. **PARTIAL.**
@@ -532,7 +548,7 @@ CloudFront/Amplify; ElastiCache Terraform; broader lint/coverage/scans.
 
 ### P2 — polish
 - Terraform README stale note (says DynamoDB/Step Functions/EventBridge
-  "remaining"; actually provisioned); root `README.md` align actual
+  "remaining"; actually provisioned); root `Readme.md` align actual
   implementation + remaining; `execute.md` checkboxes; `docs` diagrams
   update `WarmthOS_AWS_Architecture (2).drawio`; `docs` API exact
   shapes; error `details`.

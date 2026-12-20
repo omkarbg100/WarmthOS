@@ -1,14 +1,21 @@
 # HTTP API Reference
 
 > **Current runtime:** These endpoints are served by the unified `api`
-> service (`backend/api`) at `http://localhost:3000/api` locally and
-> by ALB → `api` in AWS. The Gateway and per-domain services are retired.
+> service (`backend/api`) at `http://localhost:3000/api` locally and at
+> `https://<cloudfront-domain>/api` in the deployed AWS
+> environment (CloudFront/WAF → ALB → `api`). The Gateway and per-domain
+> services are retired.
 
 All frontend traffic goes through the unified **API** at
-`http://localhost:3000/api` (local). AWS: ALB → `api` `/api/*`. Every
-endpoint except `POST /api/auth/register`, `POST /api/auth/login`, health,
-and `/api/health/services` requires `Authorization: Bearer <JWT>`
-(Cognito JWT in `APP_ENV=aws`; local HS256 JWT in `APP_ENV=local`).
+`http://localhost:3000/api` (local). In AWS, CloudFront routes `/api/*` to the
+internet-facing ALB (restricted to CloudFront's origin-facing prefix list),
+which forwards to the `api` ECS service. The deployed health check
+`GET https://<cloudfront-domain>/api/health/services` returned 200.
+Internal API/AI calls resolve through Cloud Map private DNS
+(`api.warmthos-aws.local:3000`, `ai-agent.warmthos-aws.local:3003`). Every
+endpoint except `POST /api/auth/register`, `POST /api/auth/login`, health, and
+`/api/health/services` requires `Authorization: Bearer <JWT>` (Cognito JWT in
+`APP_ENV=aws`; local HS256 JWT in `APP_ENV=local`).
 
 Common headers: `content-type: application/json`, `x-correlation-id`
 (optional inbound; echoed + propagated; generated if absent). Requests are
@@ -43,25 +50,25 @@ own `ngoIds`; volunteer routes scope to `vol_<userId>` assignments.
 
 ### Health
 - `GET /health` → `{ status:"ok", service:"warmthos-api", timestamp }`
-- `GET /api/health/services` → in-process modules + AI URL
+- `GET /api/health/services` → in-process modules + sanitized AI status
+  `{ configured, reachable, status }` (no service URLs)
 - `GET /health` on `ai-agent` (`:3003`)
 
-### Auth (`/api/auth/*`, see merged auth module; `register` + `login`
-public; rest authenticated)
+### Auth module (`/api/auth/*`; `register` + `login` public; rest
+authenticated)
 
-### Relief passthrough (`/api/relief/*`, authenticated; see Relief Core)
+### Relief module (`/api/relief/*`; authenticated)
 
-### AI passthrough (`/api/ai/*`, authenticated; see AI Agent; internal
-secret injected)
+### AI passthrough (`/api/ai/*`; authenticated; internal secret injected;
+proxies the separate AI agent on `:3003`)
 
-### Admin passthrough (`/api/admin/*`, authenticated; see Admin/Audit)
+### Admin / Audit module (`/api/admin/*`; authenticated; admin or scoped NGO)
 
-### Notifications passthrough (`/api/notifications/*`, authenticated; see
-Notification)
+### Notifications module (`/api/notifications/*`; authenticated)
 
 ---
 
-## Auth service (`/api/auth`, port 3001)
+## Auth module (`/api/auth`; owned by unified API)
 
 ### Public
 - `POST /api/auth/register`
@@ -125,7 +132,7 @@ Notification)
 
 ---
 
-## Relief Core (`/api/relief`, port 3002)
+## Relief module (`/api/relief`; owned by unified API)
 
 ### Blanket Run live board
 Accessible to `ADMIN`, verified `NGO` (at least one `VERIFIED` NGO in
@@ -138,7 +145,8 @@ volunteer IDs.
   → `{ generatedAt, filters, thresholds, viewer, summary, stock,
   openNeeds, pendingDemand, claimedPickups }`.
   - `viewer`: `{ role, canClaim, claimBlockedReason }`; volunteer claims
-    require a profile and `availability=AVAILABLE`.
+    require a profile, `availability=AVAILABLE`, and no active volunteer
+    reservation (`VOLUNTEER_ALREADY_ASSIGNED`).
   - `summary`: stock/open/pending/pickup counts, `atRiskPickups`, `staleCount`.
   - `stock`: `{ region, category, available, reserved, ngoCount, lowStock,
     lastUpdatedAt, ageMinutes, stale }`.
@@ -159,9 +167,10 @@ volunteer IDs.
     `assignment.events[].at`.
 - `POST /api/relief/blanket-run/:requestId/claim` (`VOLUNTEER`) →
   `{ assignment }`. Requires an `OPEN_FOR_CLAIM` request, volunteer profile,
-  and `AVAILABLE` status; conditionally transitions `OPEN_FOR_CLAIM → ASSIGNED`,
-  creates the assignment, rolls back on persistence failure, and is atomic
-  against concurrent claims (`409 ALREADY_CLAIMED`).
+  and `AVAILABLE` status with no reservation; atomically reserves the
+  volunteer and conditionally transitions `OPEN_FOR_CLAIM → ASSIGNED`,
+  creates the assignment, rolls back the request and volunteer reservation on
+  failure, and is atomic against concurrent claims (`409 ALREADY_CLAIMED`).
 - `POST /api/relief/blanket-run/:requestId/withdraw` (`ADMIN`, owning verified
   `NGO`) → `{ requestId, status: "PENDING_APPROVAL" }`. Conditionally returns
   the request to pending and releases reserved stock; restores the open bundle
@@ -224,7 +233,8 @@ stock per `ngoId` + `category`; `availableQuantity`, `reservedQuantity`,
   `{ status: "PICKED_UP|IN_TRANSIT|DELIVERED|CANCELLED" }`. Transitions
   `ASSIGNED→PICKED_UP→IN_TRANSIT→DELIVERED`; `CANCELLED` from active;
   `400 INVALID_TRANSITION`; `403` if volunteer not owner. `DELIVERED`
-  fulfills reserved inventory + request `DELIVERED` + notifications.
+  fulfills reserved inventory + request `DELIVERED` + notifications;
+  `DELIVERED` and `CANCELLED` release the volunteer reservation.
 - `POST /api/relief/assignments/:id/proof-url` `{ fileName, contentType }`
   → presigned S3 `PUT` (`warmthos-storage`, prefix `delivery-proofs/`); `proofKeys`
 
@@ -263,7 +273,7 @@ OPEN_FOR_CLAIM | ASSIGNED | IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`.
 
 ---
 
-## AI Agent (`/api/ai`, port 3003; `x-internal-secret`; see
+## AI module (`/api/ai`; proxies AI Agent `:3003`; `x-internal-secret`; see
 [ai-agent.md](./ai-agent.md))
 
 - `POST /api/ai/analyze-request` `{ requestId }` → `Recommendation`
@@ -272,15 +282,16 @@ OPEN_FOR_CLAIM | ASSIGNED | IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`.
   request not found; `403` invalid secret; `422/400` invalid input).
 - `POST /api/ai/assistant` `{ question, context? }` → `{ answer, model }`
   (operational Q&A for NGO/Admin; approved read tools; no writes).
-- `GET /health` → `{ aiMode, appEnv, … }`. **Currently `aiMode=mock`.**
-  LLM: Amazon Bedrock Amazon Nova 2 Lite
-  (`global.amazon.nova-2-lite-v1:0`, `BEDROCK_MODEL_ID`) when
-  `AI_MODE=bedrock`; otherwise deterministic `mock-deterministic`.
+- `GET /health` → `{ aiMode, appEnv, … }`. Local checkout defaults to
+  `aiMode=mock` (`mock-deterministic`); deployed tasks run `AI_MODE=bedrock`
+  with Amazon Nova 2 Lite (`global.amazon.nova-2-lite-v1:0`), and live stored
+  recommendations confirm model-generated output. The grounded
+  `mock-fallback` is used only on Bedrock errors or throttling.
 
 ---
 
-## Admin / Audit (`/api/admin`, port 3004; `ADMIN` + authorized `NGO`;
-`x-internal-secret` for internal callbacks)
+## Admin / Audit module (`/api/admin`; owned by unified API; `ADMIN` +
+authorized `NGO`; `x-internal-secret` for internal endpoints/callbacks)
 
 - `GET /api/admin/ngos/pending` → `{ ngos }` (`PENDING`, doc keys,
   contact, region, coverage, categories, verification timestamps)
@@ -298,9 +309,31 @@ OPEN_FOR_CLAIM | ASSIGNED | IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`.
 - `POST /api/admin/recommendations/:requestId/approve`
   `{ requestId(path), ngoId, volunteerId, volunteerName? }`
   → `{ assignment, validation, ... }`. Admin or recommended NGO calls the
-  relief module's `approvalService` inline for re-validation + reserve + assign
-  + `REQUEST_APPROVED` notification.
+  relief module's `approvalService` inline for re-validation + stock reserve +
+  atomic volunteer reservation + assign + `REQUEST_APPROVED` notification.
+  Stock and volunteer reservations are released if assignment creation fails.
   `422 VALIDATION_FAILED` (with `details`), `409`, `403`, `400`.
+- `POST /api/admin/recommendations/:requestId/auto-assign`
+  `{}` (Admin) or `{ ngoId }` (authorized recommended NGO) →
+  `{ assignment, validation, selection }`.
+  - Admin path selects the nearest `VERIFIED` NGO within
+    `AUTO_DISPATCH_NGO_RADIUS_KM` and its coverage that serves the request
+    category and has enough stock, then ranks `AVAILABLE` volunteers in the
+    request region by Haversine distance to the NGO pickup with drop-off as a
+    tie-break.
+  - NGO path keeps the supplied `ngoId`, validates verification/coverage/
+    category/stock, and selects the nearest available volunteer to that
+    pickup.
+  - The selected volunteer is atomically reserved; reservation conflicts are
+    retried against the next ranked candidate with stock rolled back each time.
+    If none succeeds the request remains `PENDING_APPROVAL`.
+  - Errors: `422 REQUEST_LOCATION_REQUIRED`, `NGO_LOCATION_REQUIRED`,
+    `NGO_NOT_ELIGIBLE`, `NO_ELIGIBLE_NGO`, `NO_ELIGIBLE_VOLUNTEER`,
+    `VALIDATION_FAILED`; `409 INSUFFICIENT_STOCK`, `INVALID_STATE`,
+    `VOLUNTEER_ALREADY_ASSIGNED`; `502 NGO_LOOKUP_FAILED`,
+    `VOLUNTEER_LOOKUP_FAILED`, `ASSIGNMENT_LOOKUP_FAILED`.
+  - Audit actions `REQUEST_AUTO_ASSIGNED` / `REQUEST_AUTO_ASSIGN_FAILED`;
+    `selection` reports NGO/volunteer names, distances, and available stock.
 - `POST /api/admin/recommendations/:requestId/open-for-claim` `{ ngoId }`:
   see Blanket Run live board above.
 - `POST /api/admin/recommendations/:requestId/reject`
@@ -334,7 +367,7 @@ OPEN_FOR_CLAIM | ASSIGNED | IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`.
 
 ---
 
-## Notifications (`/api/notifications`, merged module; authenticated)
+## Notifications module (`/api/notifications`; merged into unified API; authenticated)
 
 - `GET /api/notifications` → `{ notifications }` (recipient scope incl.
   NGO ids, `vol_<userId>`, `admins`; `notificationId`, `event`, `message`,
@@ -367,7 +400,8 @@ OPEN_FOR_CLAIM | ASSIGNED | IN_TRANSIT | DELIVERED | CANCELLED | REJECTED`.
 ---
 
 ## Frontend API client (`frontend/src/config/api.js`)
-- Axios `baseURL = VITE_API_BASE_URL` (`http://localhost:3000/api`);
+- Axios `baseURL = VITE_API_BASE_URL` (local `http://localhost:3000/api`;
+  deployed `https://<cloudfront-domain>/api`);
   attaches `Authorization: Bearer <Cognito JWT | local JWT>`;
   `x-correlation-id`; response interceptor surfaces `error.message` +
   `code`; token storage per `amplify.js` local fallback.
