@@ -7,7 +7,7 @@ against deterministic backend rules; and keeps consequential actions behind
 human approval.
 
 This folder contains all project documentation. The original short project
-overview remains in [`../Readme.md`](../Readme.md); the original step-by-step
+overview lives in [`../README.md`](../README.md); the original step-by-step
 build plan remains in [`../execute.md`](../execute.md); an architecture diagram
 source file lives at [`../WarmthOS_AWS_Architecture (2).drawio`](../WarmthOS_AWS_Architecture%20(2).drawio).
 

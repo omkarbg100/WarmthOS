@@ -30,7 +30,7 @@ Fixes committed this session:
   regression test; `e2e-test` polling. *(S3 checksum found by E2E; inbox
   ordering found by code audit; presigned S3 uploads now verified E2E incl.
   NGO doc + request photo + proof + audit export.)*
-- - `docs/` created; root `Readme.md` docs links; **docs accuracy** edits.
+- - `docs/` created; root `README.md` docs links; **docs accuracy** edits.
 - `405f2b4` **fix(workflow,admin,relief): exactly-once human approval,
   idempotent scheduled checks, rich KPIs** — Admin approve with a `taskToken`
   now only sends `SendTaskSuccess` (no duplicate reserve); task tokens are
@@ -456,7 +456,7 @@ Fixes committed this session:
 - **Step checklist `execute.md`** original checkboxes Steps 2–11 remain
   `[ ]` in source though implementations largely exist; this document
   reconciles. **Update `execute.md` checkboxes** for accuracy; don't mark
-  remaining gaps as done. **Create `docs/` + update `Readme.md`.**
+  remaining gaps as done. **Create `docs/` + update `README.md`.**
 
 ---
 
@@ -532,7 +532,7 @@ CloudFront/Amplify; ElastiCache Terraform; broader lint/coverage/scans.
 
 ### P2 — polish
 - Terraform README stale note (says DynamoDB/Step Functions/EventBridge
-  "remaining"; actually provisioned); root `Readme.md` align actual
+  "remaining"; actually provisioned); root `README.md` align actual
   implementation + remaining; `execute.md` checkboxes; `docs` diagrams
   update `WarmthOS_AWS_Architecture (2).drawio`; `docs` API exact
   shapes; error `details`.

@@ -2,7 +2,7 @@
 
 > Current runtime note: the implementation has been simplified to `frontend`, `api`, `ai-agent`, and `localstack`; the microservice/queue/workflow steps below are historical build notes.
 
-> Based on [`Readme.md`](./Readme.md) and [`WarmthOS_AWS_Architecture (2).drawio`](./WarmthOS_AWS_Architecture%20(2).drawio), structured as strictly independent microservices (`backend/gateway`, `backend/services/*`, `frontend`, `infra`, `.github/workflows`) with no shared backend code layer.
+> Based on [`README.md`](./README.md) and [`WarmthOS_AWS_Architecture (2).drawio`](./WarmthOS_AWS_Architecture%20(2).drawio), structured as strictly independent microservices (`backend/gateway`, `backend/services/*`, `frontend`, `infra`, `.github/workflows`) with no shared backend code layer.
 >
 > **Current status:** original checkboxes below are the build plan; verified
 > implemented-vs-remaining audit, bugs fixed, and prioritized gaps are in
@@ -286,7 +286,7 @@ Harden IAM, secrets, monitoring, and automated deployment to AWS ECR, ECS Fargat
 ---
 
 ### Step 11 — End-to-End Integration Testing & Verification
-Validate the complete system flow end-to-end against `Readme.md` Section 6.
+Validate the complete system flow end-to-end against `README.md` Section 6.
 
 - [ ] **11.1 Automated E2E Test Script (`infra/scripts/e2e-test.mjs`)**
   - Verify full lifecycle:

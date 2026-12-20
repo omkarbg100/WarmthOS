@@ -205,7 +205,7 @@ consequential writes. AI recommendation stored on request `aiRecommendation`
 
 ## 5. What the LLM cannot do (safety contract)
 
-From `Readme.md`, `execute.md`, code comments, system prompts:
+From `README.md`, `execute.md`, code comments, system prompts:
 
 - **Recommendation-only.** AI classifies, scores, ranks, explains; it never
   assigns, reserves, rejects, approves, notifies, verifies NGOs, writes

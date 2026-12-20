@@ -146,7 +146,7 @@ infra/terraform/            AWS baseline (api + ai-agent behind ALB)
 docs/                       Project documentation
 ```
 
-Root `Readme.md`, `execute.md`, `docker-compose*.yml`, and `.env*` remain at
+Root `README.md`, `execute.md`, `docker-compose*.yml`, and `.env*` remain at
 the repository root.
 
 ## Troubleshooting
